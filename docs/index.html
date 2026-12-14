@@ -238,7 +238,7 @@
 
   <script>
     const DAYS = [
-      { day: 1, phase: 1, title: "脚手架与第一个 pydantic-ai Agent", desc: "理解 Agent、Model、RunResult 最小闭环，实现 mini-pup ask 单轮对话并打印 token 用量。", goal: "终端跑通 DeepSeek / OpenAI-Compatible 对话", tags: ["Agent", "RunResult", "uv"] },
+      { day: 1, phase: 1, title: "脚手架与第一个 pydantic-ai Agent", desc: "理解 Agent、Model、RunResult 最小闭环，实现 mini-pup ask 单轮对话并打印 token 用量。", goal: "终端跑通 DeepSeek / OpenAI-Compatible 对话", tags: ["Agent", "RunResult", "uv"], doc: "https://github.com/contione/pydantic-agent-lab/blob/feat/day-01-first-agent/docs/days/day-01.md" },
       { day: 2, phase: 1, title: "多模型工厂与安全密钥管理", desc: "参考 Code Puppy 1.0 实现 provider:model_id 解析、自定义 base_url 与环境变量/密钥库解耦。", goal: "自由切换 DeepSeek / GPT / Claude / Kimi", tags: ["ModelFactory", "base_url", "Secrets"] },
       { day: 3, phase: 1, title: "流式输出与 Rich 终端渲染", desc: "掌握 agent.run_stream() / agent.iter() 异步事件流，实现实时 Markdown 渲染与 Ctrl+C 中断。", goal: "丝滑流式输出与状态栏耗时展示", tags: ["Streaming", "Rich", "Async"] },
       { day: 4, phase: 1, title: "结构化输出与依赖注入（RunContext）", desc: "掌握 output_type=BaseModel 强类型校验与 deps_type=WorkspaceDeps 依赖注入。", goal: "完成结构化代码意图分类器 + pytest", tags: ["BaseModel", "RunContext", "Deps"] },
@@ -288,7 +288,10 @@
             <h3 class="day-title">${d.title}</h3>
             <p class="day-desc">${d.desc}</p>
             <div class="tags">${d.tags.map(t => `<span class="tag">${t}</span>`).join("")}</div>
-            <div class="day-meta"><strong>验收：</strong>${d.goal}</div>
+            <div class="day-meta">
+              <strong>验收：</strong>${d.goal}
+              ${d.doc ? `<div style="margin-top:6px;"><a href="${d.doc}" target="_blank" rel="noreferrer">📄 查看本日详细文档 & 变更说明 →</a></div>` : ""}
+            </div>
           </article>
         `;
       }).join("");
