@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -119,6 +120,16 @@ def _render_markdown(text: str) -> Markdown:
     return Markdown(text)
 
 
+def _cli_approval_handler(action: str, detail: str) -> bool:
+    """Interactive Human-in-the-Loop confirmation prompt for mutating/dangerous commands."""
+    is_dangerous = "DANGEROUS" in action.upper()
+    border = "bold red" if is_dangerous else "yellow"
+    title = f"⚠️  Approval Required: {action}"
+    console.print()
+    console.print(Panel(detail, title=title, border_style=border))
+    return typer.confirm("Allow this action?", default=False)
+
+
 async def _run_streaming_ask(
     prompt: str,
     resolved: ResolvedModel,
@@ -130,6 +141,19 @@ async def _run_streaming_ask(
     status.start()
     splitter = _MarkdownBlockSplitter()
     emitted_any = False
+
+    active_deps = deps
+    if active_deps is not None and active_deps.approval_handler is not None:
+        raw_handler = active_deps.approval_handler
+
+        def _paused_approval(action: str, detail: str) -> bool:
+            status.stop()
+            try:
+                return raw_handler(action, detail)
+            finally:
+                status.start()
+
+        active_deps = dataclasses.replace(active_deps, approval_handler=_paused_approval)
 
     def _emit_block(block: str) -> None:
         nonlocal emitted_any
@@ -182,7 +206,7 @@ async def _run_streaming_ask(
         turn = await ask_stream(
             prompt,
             model=resolved.model,
-            deps=deps,
+            deps=active_deps,
             message_history=message_history,
             on_delta=_on_delta,
             on_tool_call=_on_tool_call,
@@ -215,8 +239,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 7 — File Writing & Unified Diff Editing (write_file / edit_file)[/bold green]\n"
-            "Next : [yellow]Day 8 — Shell Execution & Human-in-the-Loop Approval[/yellow]\n"
+            "Stage: [bold green]Day 8 — Shell Execution & Human-in-the-Loop Approval[/bold green]\n"
+            "Next : [yellow]Day 9 — SQLite Session Persistence & /resume[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
@@ -360,6 +384,7 @@ def ask(
         workspace_root=workspace or Path.cwd(),
         permission_mode=perm_mode,
         config=cfg,
+        approval_handler=_cli_approval_handler,
     )
 
     try:
@@ -443,6 +468,7 @@ def classify(
         workspace_root=workspace or Path.cwd(),
         permission_mode=perm_mode,
         config=cfg,
+        approval_handler=_cli_approval_handler,
     )
 
     start = time.perf_counter()
@@ -542,6 +568,7 @@ def chat(
         workspace_root=workspace or Path.cwd(),
         permission_mode=perm_mode,
         config=cfg,
+        approval_handler=_cli_approval_handler,
     )
     session = ChatSession(resolved=resolved, deps=deps, factory=factory)
 
