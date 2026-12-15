@@ -24,8 +24,9 @@ from agent_lab.agent import StreamTurnResult, ask_once, ask_stream
 from agent_lab.config import has_secret, load_config
 from agent_lab.deps import PermissionMode, WorkspaceDeps
 from agent_lab.intent import classify_intent
+from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
-from agent_lab.repl import ChatSession, render_sessions_table, run_chat_repl
+from agent_lab.repl import ChatSession, render_mcp_table, render_sessions_table, run_chat_repl
 from agent_lab.storage import SessionStore
 
 app = typer.Typer(
@@ -203,12 +204,19 @@ async def _run_streaming_ask(
         status.update(f"[cyan]Streaming with {resolved.spec.canonical}...[/cyan]")
         status.start()
 
+    mcp_toolsets = (
+        build_mcp_toolsets(load_mcp_config(active_deps.workspace_root))
+        if active_deps is not None
+        else []
+    )
+
     try:
         turn = await ask_stream(
             prompt,
             model=resolved.model,
             deps=active_deps,
             message_history=message_history,
+            extra_toolsets=mcp_toolsets,
             on_delta=_on_delta,
             on_tool_call=_on_tool_call,
             on_tool_result=_on_tool_result,
@@ -240,13 +248,25 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 13 — SKILL.md On-Demand Skill System[/bold green]\n"
-            "Next : [yellow]Day 14 — Native MCP Client Integration[/yellow]\n"
+            "Stage: [bold green]Day 14 — Native MCP Client Integration (MCPToolset)[/bold green]\n"
+            "Next : [yellow]Day 15 — Parallel Research Subagents[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
         )
     )
+
+
+@app.command()
+def mcp(
+    workspace: Annotated[
+        Path | None,
+        typer.Option("--workspace", "-w", help="Workspace root directory (defaults to CWD)."),
+    ] = None,
+) -> None:
+    """List MCP servers discovered from `mcp_servers.json`."""
+    loaded = load_mcp_config(workspace or Path.cwd())
+    render_mcp_table(loaded, console)
 
 
 @app.command()

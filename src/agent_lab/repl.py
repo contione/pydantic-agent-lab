@@ -24,6 +24,7 @@ from agent_lab.compaction import (
     compute_context_budget,
 )
 from agent_lab.deps import WorkspaceDeps
+from agent_lab.mcp_client import LoadedMCPConfig, load_mcp_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel
 from agent_lab.rules import build_dynamic_instructions, discover_rules_files
 from agent_lab.skills import discover_skills
@@ -201,6 +202,7 @@ SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/compact [focus]", "Summarize older turns to shrink context window usage"),
     ("/system_prompt [add <text>|reset]", "Inspect or update dynamic system prompt & AGENTS.md rules"),
     ("/skills", "List discovered SKILL.md skills available for on-demand loading"),
+    ("/mcp", "List configured MCP servers from mcp_servers.json"),
     ("/sessions [n]", "List recent persisted sessions from SQLite (config.db)"),
     ("/resume <id>", "Resume a saved session by full ID or unique prefix"),
     ("/clear", "Clear conversation history and start a new session ID"),
@@ -238,6 +240,34 @@ def render_sessions_table(
             str(item.turn_count),
             str(item.total_tokens),
             item.updated_at,
+        )
+    console.print(table)
+
+
+def render_mcp_table(loaded: LoadedMCPConfig, console: Console) -> None:
+    """Render configured MCP servers as a Rich Table."""
+    if not loaded.servers:
+        console.print(
+            "[dim]No MCP servers configured (add `mcp_servers.json` in workspace or `~/.mini_pup/`).[/dim]"
+        )
+        return
+    table = Table(
+        title=f"MCP Servers ({loaded.source_path})",
+        header_style="bold cyan",
+    )
+    table.add_column("Server", style="bold")
+    table.add_column("Transport")
+    table.add_column("Enabled")
+    table.add_column("Deferred")
+    table.add_column("Target")
+    for name, entry in sorted(loaded.servers.items()):
+        target = entry.url or (f"{entry.command} {' '.join(entry.args)}".strip() if entry.command else "-")
+        table.add_row(
+            name,
+            entry.transport_kind,
+            "[green]yes[/green]" if entry.enabled else "[dim]no[/dim]",
+            "yes" if entry.defer_loading else "no",
+            target,
         )
     console.print(table)
 
@@ -419,6 +449,11 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
             meta = skills[name]
             table.add_row(meta.name, meta.source, meta.description)
         console.print(table)
+        return True
+
+    if cmd == "/mcp":
+        loaded = load_mcp_config(session.deps.workspace_root)
+        render_mcp_table(loaded, console)
         return True
 
     if cmd == "/sessions":
