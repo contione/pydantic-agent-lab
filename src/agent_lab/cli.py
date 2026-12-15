@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from dotenv import load_dotenv
+from pydantic_ai import ModelMessage
 from pydantic_ai.usage import RunUsage
 from rich.console import Console
 from rich.markdown import Markdown
@@ -21,6 +23,7 @@ from agent_lab.config import has_secret, load_config
 from agent_lab.deps import PermissionMode, WorkspaceDeps
 from agent_lab.intent import classify_intent
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
+from agent_lab.repl import ChatSession, run_chat_repl
 
 app = typer.Typer(
     name="mini-pup",
@@ -115,7 +118,12 @@ def _render_markdown(text: str) -> Markdown:
     return Markdown(text)
 
 
-async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurnResult:
+async def _run_streaming_ask(
+    prompt: str,
+    resolved: ResolvedModel,
+    deps: WorkspaceDeps | None = None,
+    message_history: Sequence[ModelMessage] | None = None,
+) -> StreamTurnResult:
     """Stream Markdown block-by-block with a single-line status indicator (zero redraw duplication)."""
     status = console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
     status.start()
@@ -140,6 +148,8 @@ async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurn
         turn = await ask_stream(
             prompt,
             model=resolved.model,
+            deps=deps,
+            message_history=message_history,
             on_delta=_on_delta,
         )
     except (KeyboardInterrupt, asyncio.CancelledError):
@@ -169,8 +179,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 4 — Structured Output & RunContext (Deps)[/bold green]\n"
-            "Next : [yellow]Day 5 — Interactive REPL & Slash Commands[/yellow]\n"
+            "Stage: [bold green]Day 5 — Interactive REPL & Slash Commands (Phase 1 Complete)[/bold green]\n"
+            "Next : [yellow]Day 6 — Read-only Workspace Tools (list_dir / read_file / grep_search)[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
@@ -408,6 +418,80 @@ def classify(
             elapsed=elapsed,
             usage=result.usage,
         )
+    )
+
+
+@app.command()
+def chat(
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Initial model spec (`provider:model_id`) or alias."),
+    ] = None,
+    base_url: Annotated[
+        str | None,
+        typer.Option("--base-url", help="Override initial provider API base URL."),
+    ] = None,
+    api_key_env: Annotated[
+        str | None,
+        typer.Option("--api-key-env", help="Override environment variable name storing the API key."),
+    ] = None,
+    permission: Annotated[
+        str,
+        typer.Option(
+            "--permission",
+            "-p",
+            help="Workspace permission mode: read-only, ask, or full.",
+        ),
+    ] = "ask",
+    workspace: Annotated[
+        Path | None,
+        typer.Option("--workspace", "-w", help="Workspace root directory (defaults to CWD)."),
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional path to a TOML config file."),
+    ] = None,
+) -> None:
+    """Start an interactive multi-turn chat REPL with slash commands."""
+    load_dotenv()
+    if permission not in ("read-only", "ask", "full"):
+        console.print(
+            f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
+            "Choose from: read-only, ask, full."
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        cfg = load_config(config_path=config)
+        factory = ModelFactory(cfg)
+        resolved = resolve_model(
+            model_spec=model,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            config_path=config,
+        )
+    except (FileNotFoundError, TypeError, ValueError) as exc:
+        console.print(f"[bold red]Config Error:[/bold red] {exc}")
+        raise typer.Exit(code=1) from None
+
+    perm_mode: PermissionMode = permission  # type: ignore[assignment]
+    deps = WorkspaceDeps(
+        workspace_root=workspace or Path.cwd(),
+        permission_mode=perm_mode,
+        config=cfg,
+    )
+    session = ChatSession(resolved=resolved, deps=deps, factory=factory)
+
+    run_chat_repl(
+        session=session,
+        console=console,
+        run_turn=_run_streaming_ask,
+        format_footer=lambda model_name, elapsed, usage, ttft: _format_usage_footer(
+            model_name=model_name,
+            elapsed=elapsed,
+            usage=usage,
+            ttft=ttft,
+        ),
     )
 
 

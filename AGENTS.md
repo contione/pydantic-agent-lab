@@ -24,6 +24,7 @@ Build `mini-pup`, a clean, strongly-typed mini Coding Agent in 21 daily iteratio
 - `uv sync --extra dev` — install dependencies
 - `uv run mini-pup status` — show CLI status
 - `uv run mini-pup ask "..."` — run single-turn prompt (default: `deepseek-v4-flash`)
+- `uv run mini-pup chat` — start interactive multi-turn REPL with slash commands
 - `uv run mini-pup classify "..."` — classify coding intent into typed `CodeIntent`
 - `uv run pytest -v` — run tests
 - `uv run ruff check .` — lint
