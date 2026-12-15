@@ -36,6 +36,7 @@ from agent_lab.repl import (
     run_chat_repl,
 )
 from agent_lab.storage import SessionStore
+from agent_lab.telemetry import TelemetryHandle, configure_telemetry, format_trace_tree
 from agent_lab.worktree import (
     WorktreeSession,
     create_worktree,
@@ -268,8 +269,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 19 — Automated Eval Harness & SWE-bench Lite Adapter[/bold green]\n"
-            "Next : [yellow]Day 20 — OpenTelemetry Observability & Tool Spans[/yellow]\n"
+            "Stage: [bold green]Day 20 — OpenTelemetry Observability & Trace Tree[/bold green]\n"
+            "Next : [yellow]Day 21 — Packaging, FastAPI/SSE Web UI, CI, SWE-bench & v1.0.0[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
@@ -500,6 +501,10 @@ def ask(
         bool,
         typer.Option("--stream/--no-stream", help="Enable or disable real-time streaming output."),
     ] = True,
+    trace_enabled: Annotated[
+        bool,
+        typer.Option("--trace", help="Enable OpenTelemetry tracing and print the span tree."),
+    ] = False,
 ) -> None:
     """Send a single prompt and render the response with token usage and latency."""
     load_dotenv()
@@ -544,6 +549,8 @@ def ask(
         approval_handler=_cli_approval_handler,
     )
 
+    telemetry: TelemetryHandle | None = configure_telemetry() if trace_enabled else None
+
     try:
         if stream:
             turn = asyncio.run(_run_streaming_ask(prompt, resolved, deps=deps))
@@ -575,6 +582,11 @@ def ask(
         console.print("\n[yellow]Interrupted by user.[/yellow]")
         raise typer.Exit(code=130) from None
     finally:
+        if telemetry is not None:
+            tree = format_trace_tree(telemetry.get_spans())
+            telemetry.shutdown()
+            console.print()
+            console.print(Panel(tree, title="OpenTelemetry Trace Tree", border_style="magenta"))
         if wt_session is not None:
             summary = worktree_status_summary(wt_session)
             console.print(
