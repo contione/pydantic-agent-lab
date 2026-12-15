@@ -144,6 +144,22 @@ async def _run_streaming_ask(
         for block in splitter.feed(chunk):
             _emit_block(block)
 
+    def _on_tool_call(tool_name: str, args_json: str) -> None:
+        nonlocal emitted_any
+        status.stop()
+        if remaining := splitter.flush():
+            if not emitted_any:
+                console.print()
+                emitted_any = True
+            console.print(_render_markdown(remaining))
+        if not emitted_any:
+            console.print()
+            emitted_any = True
+        preview = args_json if len(args_json) <= 120 else args_json[:117] + "..."
+        console.print(f"[dim]🔧 {tool_name}({preview})[/dim]")
+        status.update(f"[cyan]Running {tool_name}...[/cyan]")
+        status.start()
+
     try:
         turn = await ask_stream(
             prompt,
@@ -151,6 +167,7 @@ async def _run_streaming_ask(
             deps=deps,
             message_history=message_history,
             on_delta=_on_delta,
+            on_tool_call=_on_tool_call,
         )
     except (KeyboardInterrupt, asyncio.CancelledError):
         status.stop()
@@ -179,8 +196,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 5 — Interactive REPL & Slash Commands (Phase 1 Complete)[/bold green]\n"
-            "Next : [yellow]Day 6 — Read-only Workspace Tools (list_dir / read_file / grep_search)[/yellow]\n"
+            "Stage: [bold green]Day 6 — Read-only Workspace Tools (list_dir / read_file / grep_search)[/bold green]\n"
+            "Next : [yellow]Day 7 — File Writing & Unified Diff Editing (write_file / edit_file)[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
@@ -281,6 +298,18 @@ def ask(
         Path | None,
         typer.Option("--config", "-c", help="Optional path to a TOML config file."),
     ] = None,
+    workspace: Annotated[
+        Path | None,
+        typer.Option("--workspace", "-w", help="Workspace root directory (defaults to CWD)."),
+    ] = None,
+    permission: Annotated[
+        str,
+        typer.Option(
+            "--permission",
+            "-p",
+            help="Workspace permission mode: read-only, ask, or full.",
+        ),
+    ] = "ask",
     stream: Annotated[
         bool,
         typer.Option("--stream/--no-stream", help="Enable or disable real-time streaming output."),
@@ -288,7 +317,15 @@ def ask(
 ) -> None:
     """Send a single prompt and render the response with token usage and latency."""
     load_dotenv()
+    if permission not in ("read-only", "ask", "full"):
+        console.print(
+            f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
+            "Choose from: read-only, ask, full."
+        )
+        raise typer.Exit(code=1)
+
     try:
+        cfg = load_config(config_path=config)
         resolved = resolve_model(
             model_spec=model,
             base_url=base_url,
@@ -299,9 +336,16 @@ def ask(
         console.print(f"[bold red]Config Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from None
 
+    perm_mode: PermissionMode = permission  # type: ignore[assignment]
+    deps = WorkspaceDeps(
+        workspace_root=workspace or Path.cwd(),
+        permission_mode=perm_mode,
+        config=cfg,
+    )
+
     try:
         if stream:
-            turn = asyncio.run(_run_streaming_ask(prompt, resolved))
+            turn = asyncio.run(_run_streaming_ask(prompt, resolved, deps=deps))
             console.print()
             console.print(
                 _format_usage_footer(
@@ -314,7 +358,7 @@ def ask(
         else:
             start = time.perf_counter()
             with console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]"):
-                result = ask_once(prompt, model=resolved.model)
+                result = ask_once(prompt, model=resolved.model, deps=deps)
             elapsed = time.perf_counter() - start
             console.print()
             console.print(_render_markdown(result.output))

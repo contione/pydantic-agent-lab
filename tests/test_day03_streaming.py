@@ -15,7 +15,7 @@ runner = CliRunner()
 
 @pytest.mark.asyncio
 async def test_ask_stream_emits_deltas_and_records_metrics() -> None:
-    model = TestModel(custom_output_text="Streaming works great with pydantic-ai!")
+    model = TestModel(call_tools=[], custom_output_text="Streaming works great with pydantic-ai!")
     chunks: list[str] = []
 
     turn = await ask_stream(
@@ -37,7 +37,7 @@ async def test_ask_stream_emits_deltas_and_records_metrics() -> None:
 def test_cli_ask_streams_output_and_prints_ttft(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_resolved = ResolvedModel(
         spec=ModelSpec(provider="deepseek", model_id="deepseek-v4-flash"),
-        model=TestModel(custom_output_text="# Hello\n\nStreamed **Markdown**!"),
+        model=TestModel(call_tools=[], custom_output_text="# Hello\n\nStreamed **Markdown**!"),
     )
     monkeypatch.setattr(cli, "resolve_model", lambda **_: fake_resolved)
 
@@ -52,7 +52,7 @@ def test_cli_ask_streams_output_and_prints_ttft(monkeypatch: pytest.MonkeyPatch)
 def test_cli_ask_no_stream_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_resolved = ResolvedModel(
         spec=ModelSpec(provider="deepseek", model_id="deepseek-v4-flash"),
-        model=TestModel(custom_output_text="Sync fallback reply"),
+        model=TestModel(call_tools=[], custom_output_text="Sync fallback reply"),
     )
     monkeypatch.setattr(cli, "resolve_model", lambda **_: fake_resolved)
 

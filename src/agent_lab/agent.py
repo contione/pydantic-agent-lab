@@ -1,4 +1,4 @@
-"""Core pydantic-ai Agent factory and streaming/sync execution helpers."""
+"""Core pydantic-ai Agent factory and multi-step streaming/sync execution helpers."""
 
 from __future__ import annotations
 
@@ -6,16 +6,28 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from pydantic_ai import Agent, ModelMessage, RunContext
+from pydantic_ai import (
+    Agent,
+    AgentRunResultEvent,
+    FunctionToolCallEvent,
+    ModelMessage,
+    PartDeltaEvent,
+    PartStartEvent,
+    RunContext,
+    TextPart,
+    TextPartDelta,
+)
 from pydantic_ai.models import Model
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.usage import RunUsage
 
 from agent_lab.deps import WorkspaceDeps
+from agent_lab.tools import readonly_fs_toolset
 
 DEFAULT_INSTRUCTIONS = (
     "You are mini-pup, a concise and helpful AI coding assistant built with pydantic-ai. "
-    "Answer clearly and directly."
+    "Answer clearly and directly. When asked about files or code in the workspace, "
+    "use the available workspace tools to inspect actual files instead of guessing."
 )
 
 
@@ -31,11 +43,12 @@ class StreamTurnResult:
 
 
 def create_agent(model: Model | str) -> Agent[WorkspaceDeps, str]:
-    """Create the main mini-pup Agent with WorkspaceDeps dependency injection."""
+    """Create the main mini-pup Agent with WorkspaceDeps and read-only FS toolset."""
     agent: Agent[WorkspaceDeps, str] = Agent(
         model=model,
         deps_type=WorkspaceDeps,
         instructions=DEFAULT_INSTRUCTIONS,
+        toolsets=[readonly_fs_toolset],
     )
 
     @agent.instructions
@@ -68,35 +81,54 @@ async def ask_stream(
     deps: WorkspaceDeps | None = None,
     message_history: Sequence[ModelMessage] | None = None,
     on_delta: Callable[[str], None] | None = None,
+    on_tool_call: Callable[[str, str], None] | None = None,
 ) -> StreamTurnResult:
-    """Run a single streamed turn, emitting incremental text chunks to `on_delta`."""
+    """Run a multi-step streamed turn via `agent.run_stream_events()`.
+
+    Unlike `agent.run_stream()`, `run_stream_events()` cleanly handles models that emit
+    intermediate text alongside tool calls across multiple agent steps.
+    """
     agent = create_agent(model)
     active_deps = deps or WorkspaceDeps()
     start = time.perf_counter()
     ttft: float | None = None
+    final_result: AgentRunResult[str] | None = None
 
-    async with agent.run_stream(
+    def _emit_text(chunk: str) -> None:
+        nonlocal ttft
+        if not chunk:
+            return
+        if ttft is None:
+            ttft = time.perf_counter() - start
+        if on_delta is not None:
+            on_delta(chunk)
+
+    async with agent.run_stream_events(
         prompt,
         deps=active_deps,
         message_history=message_history,
-    ) as result:
-        async for chunk in result.stream_text(delta=True, debounce_by=None):
-            if not chunk:
-                continue
-            if ttft is None:
-                ttft = time.perf_counter() - start
-            if on_delta is not None:
-                on_delta(chunk)
+    ) as events:
+        async for event in events:
+            if isinstance(event, PartStartEvent):
+                if isinstance(event.part, TextPart) and event.part.content:
+                    _emit_text(event.part.content)
+            elif isinstance(event, PartDeltaEvent):
+                if isinstance(event.delta, TextPartDelta) and event.delta.content_delta:
+                    _emit_text(event.delta.content_delta)
+            elif isinstance(event, FunctionToolCallEvent):
+                if on_tool_call is not None:
+                    on_tool_call(event.part.tool_name, event.part.args_as_json_str())
+            elif isinstance(event, AgentRunResultEvent):
+                final_result = event.result
 
-        final_output = await result.get_output()
-        usage = result.usage
-        messages = result.all_messages()
+    if final_result is None:
+        raise RuntimeError("Agent stream finished without producing an AgentRunResultEvent.")
 
     elapsed = time.perf_counter() - start
     return StreamTurnResult(
-        output=final_output,
-        usage=usage,
+        output=final_result.output,
+        usage=final_result.usage,
         elapsed_seconds=elapsed,
         ttft_seconds=ttft,
-        messages=messages,
+        messages=final_result.all_messages(),
     )
