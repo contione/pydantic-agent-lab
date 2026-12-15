@@ -1,45 +1,103 @@
-# 🐶 Pydantic Agent Lab
+# 🐶 Pydantic Agent Lab (`mini-pup` v1.0.0)
 
-> **21 天深度精通实战计划**：基于 Code Puppy 1.0 同源技术栈（`pydantic-ai` / `pydantic-ai-harness` / `pydantic-ai-pax`），从 0 到 1 每天迭代写代码，打造一个支持 **多模型对话、文件编辑、Shell、MCP、Skills、Subagents、插件、沙箱、评测（Eval）与 OpenTelemetry 监控** 的迷你终端 Coding Agent（`mini-pup`）。
+> **21 天深度精通实战成果**：基于 `pydantic-ai` v2（对齐 `pydantic-ai-harness` / `pydantic-ai-pax` / Code Puppy 1.0 架构），从 0 到 1 经 21 天迭代打造的迷你终端 Coding Agent（`mini-pup`）。
 
 🌐 **交互式学习路线 & 打卡看板（GitHub Pages）**：https://contione.github.io/pydantic-agent-lab/
 
 ---
 
-## 🎯 最终成品能力清单
+## 🎯 v1.0.0 核心能力清单
 
-- **核心运行时**：多 Provider 模型适配（OpenAI Compatible / DeepSeek / Anthropic / Moonshot）、流式输出、结构化输出、依赖注入（`RunContext`）
-- **Coding Agent 工具箱**：目录树、文件读取、精准 Diff 编辑、全文搜索、Shell 命令执行与权限审批
-- **上下文与记忆**：多轮会话持久化（SQLite）、自动摘要压缩、`AGENTS.md` 项目规则自动注入
-- **主流生态协议**：`MCP` 客户端接入（stdio / HTTP）、`SKILL.md` 技能动态加载、Subagent 子任务委派
-- **生产级工程化**：自定义插件机制、安全沙箱隔离、自动化评测（Eval）与回归测试、OpenTelemetry 可观测性追踪、本地 Web/TUI 入口
-
----
-
-## 📅 21 天迭代总览
-
-详细每日任务、验收标准与核心 API 见 [LEARNING_PLAN.md](LEARNING_PLAN.md) 或直接访问 [GitHub Pages 交互看板](https://contione.github.io/pydantic-agent-lab/)。
-
-| 阶段 | 天数 | 主题 | 核心产出 |
-| :--- | :--- | :--- | :--- |
-| **Phase 1：核心引擎** | Day 1 – Day 5 | `pydantic-ai` 基础与多模型抽象 | CLI 骨架、流式对话、结构化输出、自定义 Provider 配置 |
-| **Phase 2：Coding 核心** | Day 6 – Day 11 | 文件工具、Shell、会话与上下文 | 读写/编辑/搜索工具、权限确认、SQLite 会话、上下文压缩 |
-| **Phase 3：主流生态协议** | Day 12 – Day 16 | `AGENTS.md`、Skills、MCP、Subagents | 规则注入、技能发现、MCP 接入、子 Agent 编排 |
-| **Phase 4：生产级进阶** | Day 17 – Day 21 | Harness/Pax 插件、沙箱、Eval、OTel | 插件体系、沙箱执行、自动化评测集、OTel 监控与发布 |
+- **核心运行时与多模型**：分层 TOML 配置 + `SecretStr` 凭据隔离、委托 `pydantic_ai.models.infer_model()` 的多 Provider 适配、`chain:` 多模型 `FallbackModel` 自动降级、无重复块提交式流式 Markdown UI、结构化意图分类（`CodeIntent`）
+- **Coding Agent 工具箱**：只读文件系统工具（`list_dir` / `read_file` / `grep_search` + 路径穿越防护）、精准 Diff 编辑（`write_file` / `edit_file` + 彩色 unified diff 面板）、异步 `run_shell` + 危险命令分类与 HITL 审批
+- **会话与上下文管理**：SQLite 持久化会话（`/sessions`、`/resume`、`--resume`）、`tiktoken` + 模型窗口自动上下文摘要压缩（`/context`、`/compact`、80% 自动触发）、`/usage` 与 `/cost`（`genai-prices`）
+- **主流生态协议**：向上递归发现 `AGENTS.md` 项目规则注入、`SKILL.md` 技能索引与按需加载、原生 `MCPToolset`（stdio / Streamable HTTP）、只读并行 Research Subagent 委派
+- **生产级工程化**：6 个原生 `AbstractCapability[WorkspaceDeps]` 插件化组合、外部 Python 插件热发现、Git Worktree 隔离沙箱（`--worktree`）、OpenTelemetry 链路追踪（`--trace`）、Starlette + SSE 本地 Web UI（`mini-pup web`）、自动化编码评测与 SWE-bench Lite 评测适配器
 
 ---
 
 ## 🚀 快速开始
 
-```powershell
-# 1. 进入目录并安装依赖
-cd D:\AI\pydantic-agent-lab
-uv sync
+### 安装
 
-# 2. 查看 CLI 版本与学习进度
-uv run mini-pup --help
-uv run mini-pup status
+```powershell
+# 开发模式安装
+uv sync --extra dev
+
+# 或作为全局 CLI 工具安装
+uv tool install .
 ```
+
+### 配置 API Key
+
+```powershell
+# 默认活体模型为 deepseek:deepseek-v4-flash
+$env:DEEPSEEK_API_KEY = "sk-..."
+```
+
+### 常用命令
+
+```powershell
+# 查看状态与已配置模型
+uv run mini-pup status
+uv run mini-pup models
+
+# 单轮提问（支持工具调用、--worktree 沙箱、--trace OTel 链路树）
+uv run mini-pup ask "列出当前仓库的目录结构"
+uv run mini-pup ask "修复 auth.py 中的 bug" --worktree --trace
+
+# 多轮交互式 REPL（支持 /help /model /clear /cost /usage /context /compact /sessions /resume /skills /mcp /plugins /system_prompt /exit）
+uv run mini-pup chat
+uv run mini-pup chat --resume
+
+# 启动本地 Starlette + SSE Web UI
+uv run mini-pup web --host 127.0.0.1 --port 8000
+
+# 结构化意图分类 / 会话管理 / MCP / 插件列表
+uv run mini-pup classify "帮我重构 config.py"
+uv run mini-pup sessions
+uv run mini-pup mcp
+uv run mini-pup plugins
+
+# 运行 5 题本地 Coding Agent 评测集（生成 Pass@1 / 延迟 / 成本报告）
+uv run mini-pup eval -m deepseek:deepseek-v4-flash --out docs/evals/v1.0.0-eval-report.json
+```
+
+---
+
+## 🧪 SWE-bench Lite 自动化评测
+
+本项目提供面向官方 [SWE-bench Lite](https://www.swebench.com/lite.html) 的端到端 patch 生成脚本与评测适配层：
+
+```powershell
+# 1. 使用 mini-pup 在隔离仓库中为 SWE-bench Lite 生成 predictions.jsonl
+uv run python scripts/run_swebench_lite.py \
+  --dataset path/to/swe_bench_lite.jsonl \
+  --repos-dir .cache/swebench-repos \
+  --model deepseek:deepseek-v4-flash \
+  --limit 10 \
+  --out docs/evals/swebench_predictions.jsonl
+
+# 2. 在已安装 Docker 的环境中运行官方 SWE-bench harness 打分
+python -m swebench.harness.run_evaluation \
+  --dataset_name princeton-nlp/SWE-bench_Lite \
+  --predictions_path docs/evals/swebench_predictions.jsonl \
+  --max_workers 4 \
+  --run_id mini-pup-v1.0.0
+```
+
+---
+
+## 📅 21 天迭代总览
+
+详细每日实现笔记见 [`docs/days/`](docs/days/)（`day-01.md` 至 `day-21.md`）与架构对比文档 [`docs/architecture-pax-comparison.md`](docs/architecture-pax-comparison.md)。
+
+| 阶段 | 天数 | 主题 | 核心产出 |
+| :--- | :--- | :--- | :--- |
+| **Phase 1：核心引擎** | Day 1 – Day 5 | `pydantic-ai` 基础与多模型抽象 | CLI 骨架、分层配置与 `infer_model`、块提交流式 Markdown、结构化分类与 `WorkspaceDeps`、多轮 REPL |
+| **Phase 2：Coding 核心** | Day 6 – Day 11 | 文件工具、Shell、会话与上下文 | 只读文件工具、Diff 编辑工具、Shell + HITL 审批、SQLite 会话、上下文压缩、`FallbackModel` + 用量统计 |
+| **Phase 3：主流生态协议** | Day 12 – Day 16 | `AGENTS.md`、Skills、MCP、Subagents | `AGENTS.md` 注入、`SKILL.md` 按需加载、原生 `MCPToolset`、并行 Subagents、`AbstractCapability` 架构重构 |
+| **Phase 4：生产级进阶** | Day 17 – Day 21 | 插件、沙箱、Eval、OTel 与发布 | 插件加载器、Git Worktree 沙箱、Eval 评测与 SWE-bench 适配、OTel 追踪、Starlette/SSE Web UI + CI + `v1.0.0` |
 
 ---
 
@@ -47,14 +105,36 @@ uv run mini-pup status
 
 ```text
 pydantic-agent-lab/
-├── docs/                  # GitHub Pages 静态站点（交互式 21 天学习看板）
-├── src/agent_lab/         # mini-pup 核心源码（随每天迭代演进）
-│   ├── cli.py             # 命令行入口
-│   ├── config.py          # 模型与配置加载
-│   ├── tools/             # Day 6+ 文件/搜索/Shell 工具
-│   ├── mcp/               # Day 14+ MCP 接入层
-│   └── plugins/           # Day 17+ 插件扩展层
-├── tests/                 # 单元测试与 Day 19 Eval 评测集
-├── LEARNING_PLAN.md       # 21 天详细学习与编码计划
-└── pyproject.toml
+├── .github/workflows/ci.yml        # GitHub Actions (ruff + pytest)
+├── docs/
+│   ├── days/day-01.md .. day-21.md # 21 天完整每日开发记录
+│   ├── evals/                      # 评测报告产物
+│   └── architecture-pax-comparison.md
+├── scripts/
+│   └── run_swebench_lite.py        # SWE-bench Lite 自动化 patch 生成器
+├── skills/code-review/SKILL.md     # 示例内置技能
+├── src/agent_lab/
+│   ├── agent.py                    # Agent 组装与流式事件引擎
+│   ├── capabilities.py             # 6 个原生 AbstractCapability 能力模块
+│   ├── cli.py                      # Typer CLI 入口 (mini-pup)
+│   ├── compaction.py               # Token 估算与上下文摘要压缩
+│   ├── config.py                   # 分层 TOML 配置与 SecretStr 管理
+│   ├── deps.py                     # WorkspaceDeps 依赖注入与审批回调
+│   ├── evals.py                    # Coding Agent 评测框架与 SWE-bench 适配
+│   ├── intent.py                   # CodeIntent 结构化分类器
+│   ├── mcp_client.py               # pydantic-ai 原生 MCPToolset 客户端
+│   ├── model_factory.py            # infer_model + FallbackModel 工厂
+│   ├── repl.py                     # 多轮交互式 REPL
+│   ├── rules.py                    # AGENTS.md 向上发现与规则注入
+│   ├── skills.py                   # SKILL.md 发现与按需加载
+│   ├── storage.py                  # SQLite 会话持久化
+│   ├── subagents.py                # 并行 Research Subagent
+│   ├── telemetry.py                # OpenTelemetry 链路追踪与树形渲染
+│   ├── ui.py                       # 块提交流式 Markdown 与 Diff 渲染
+│   ├── web.py                      # Starlette + SSE 本地 Web UI
+│   ├── worktree.py                 # Git Worktree 隔离沙箱
+│   ├── plugins/                    # 插件加载器与内置 git_helper 插件
+│   └── tools/                      # fs.py / edit.py / shell.py 工具集
+├── tests/                          # 单元测试 + Eval 测试套件
+└── pyproject.toml                  # v1.0.0 包配置
 ```

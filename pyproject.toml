@@ -1,6 +1,6 @@
 [project]
 name = "pydantic-agent-lab"
-version = "0.1.0"
+version = "1.0.0"
 description = "21-day hands-on lab to build a full-featured mini Coding Agent on pydantic-ai, pydantic-ai-harness, and pydantic-ai-pax."
 readme = "README.md"
 requires-python = ">=3.11"

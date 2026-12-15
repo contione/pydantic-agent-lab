@@ -1022,7 +1022,7 @@ email = [
 
 [[package]]
 name = "pydantic-agent-lab"
-version = "0.1.0"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "opentelemetry-sdk" },
