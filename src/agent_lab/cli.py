@@ -15,6 +15,7 @@ from pydantic_ai.usage import RunUsage
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
+from rich.syntax import Syntax
 from rich.table import Table
 
 from agent_lab import __version__
@@ -160,6 +161,23 @@ async def _run_streaming_ask(
         status.update(f"[cyan]Running {tool_name}...[/cyan]")
         status.start()
 
+    def _on_tool_result(tool_name: str, result_text: str) -> None:
+        if tool_name not in ("edit_file", "write_file"):
+            return
+        if "\n--- a/" not in result_text:
+            return
+        summary_line, diff_body = result_text.split("\n", 1)
+        status.stop()
+        console.print(
+            Panel(
+                Syntax(diff_body, "diff", background_color="default", word_wrap=True),
+                title=f"[bold green]{summary_line}[/bold green]",
+                border_style="green",
+            )
+        )
+        status.update(f"[cyan]Streaming with {resolved.spec.canonical}...[/cyan]")
+        status.start()
+
     try:
         turn = await ask_stream(
             prompt,
@@ -168,6 +186,7 @@ async def _run_streaming_ask(
             message_history=message_history,
             on_delta=_on_delta,
             on_tool_call=_on_tool_call,
+            on_tool_result=_on_tool_result,
         )
     except (KeyboardInterrupt, asyncio.CancelledError):
         status.stop()
@@ -196,8 +215,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 6 — Read-only Workspace Tools (list_dir / read_file / grep_search)[/bold green]\n"
-            "Next : [yellow]Day 7 — File Writing & Unified Diff Editing (write_file / edit_file)[/yellow]\n"
+            "Stage: [bold green]Day 7 — File Writing & Unified Diff Editing (write_file / edit_file)[/bold green]\n"
+            "Next : [yellow]Day 8 — Shell Execution & Human-in-the-Loop Approval[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
