@@ -23,6 +23,7 @@ from pydantic_ai.run import AgentRunResult
 from pydantic_ai.usage import RunUsage
 
 from agent_lab.deps import WorkspaceDeps
+from agent_lab.rules import build_dynamic_instructions
 from agent_lab.tools import readonly_fs_toolset, shell_toolset, write_fs_toolset
 
 DEFAULT_INSTRUCTIONS = (
@@ -54,7 +55,7 @@ def create_agent(model: Model | str) -> Agent[WorkspaceDeps, str]:
 
     @agent.instructions
     def workspace_context(ctx: RunContext[WorkspaceDeps]) -> str:
-        return f"Current workspace context:\n{ctx.deps.context_summary()}"
+        return build_dynamic_instructions(ctx.deps)
 
     return agent
 

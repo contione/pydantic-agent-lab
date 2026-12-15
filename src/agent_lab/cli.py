@@ -240,8 +240,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 11 — Usage Breakdown & FallbackModel Chain (Phase 2 Complete)[/bold green]\n"
-            "Next : [yellow]Day 12 — AGENTS.md Discovery & Dynamic System Prompt[/yellow]\n"
+            "Stage: [bold green]Day 12 — AGENTS.md Discovery & Dynamic System Prompt[/bold green]\n"
+            "Next : [yellow]Day 13 — SKILL.md On-Demand Skill System[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
