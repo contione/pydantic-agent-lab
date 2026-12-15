@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "filesystem-demo": {
+      "command": "uvx",
+      "args": ["mcp-server-time"],
+      "enabled": false,
+      "defer_loading": false,
+      "description": "Example stdio MCP server (set enabled=true to activate)"
+    },
+    "remote-docs": {
+      "url": "https://mcp.example.com/mcp",
+      "enabled": false,
+      "defer_loading": true,
+      "description": "Example Streamable HTTP MCP server with deferred loading"
+    }
+  }
+}

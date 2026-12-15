@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from pydantic_ai import (
     Agent,
@@ -20,6 +21,7 @@ from pydantic_ai import (
 )
 from pydantic_ai.models import Model
 from pydantic_ai.run import AgentRunResult
+from pydantic_ai.toolsets import AbstractToolset
 from pydantic_ai.usage import RunUsage
 
 from agent_lab.deps import WorkspaceDeps
@@ -45,13 +47,24 @@ class StreamTurnResult:
     messages: list[ModelMessage] = field(default_factory=list)
 
 
-def create_agent(model: Model | str) -> Agent[WorkspaceDeps, str]:
-    """Create the main mini-pup Agent with WorkspaceDeps and core toolsets."""
+def create_agent(
+    model: Model | str,
+    *,
+    extra_toolsets: Sequence[AbstractToolset[Any]] = (),
+) -> Agent[WorkspaceDeps, str]:
+    """Create the main mini-pup Agent with WorkspaceDeps, core toolsets, and optional MCP toolsets."""
+    all_toolsets: list[AbstractToolset[Any]] = [
+        readonly_fs_toolset,
+        write_fs_toolset,
+        shell_toolset,
+        skills_toolset,
+        *extra_toolsets,
+    ]
     agent: Agent[WorkspaceDeps, str] = Agent(
         model=model,
         deps_type=WorkspaceDeps,
         instructions=DEFAULT_INSTRUCTIONS,
-        toolsets=[readonly_fs_toolset, write_fs_toolset, shell_toolset, skills_toolset],
+        toolsets=all_toolsets,
     )
 
     @agent.instructions
@@ -67,9 +80,10 @@ def ask_once(
     model: Model | str,
     deps: WorkspaceDeps | None = None,
     message_history: Sequence[ModelMessage] | None = None,
+    extra_toolsets: Sequence[AbstractToolset[Any]] = (),
 ) -> AgentRunResult[str]:
     """Run a single synchronous turn and return the full AgentRunResult."""
-    agent = create_agent(model)
+    agent = create_agent(model, extra_toolsets=extra_toolsets)
     return agent.run_sync(
         prompt,
         deps=deps or WorkspaceDeps(),
@@ -83,6 +97,7 @@ async def ask_stream(
     model: Model | str,
     deps: WorkspaceDeps | None = None,
     message_history: Sequence[ModelMessage] | None = None,
+    extra_toolsets: Sequence[AbstractToolset[Any]] = (),
     on_delta: Callable[[str], None] | None = None,
     on_tool_call: Callable[[str, str], None] | None = None,
     on_tool_result: Callable[[str, str], None] | None = None,
@@ -92,7 +107,7 @@ async def ask_stream(
     Unlike `agent.run_stream()`, `run_stream_events()` cleanly handles models that emit
     intermediate text alongside tool calls across multiple agent steps.
     """
-    agent = create_agent(model)
+    agent = create_agent(model, extra_toolsets=extra_toolsets)
     active_deps = deps or WorkspaceDeps()
     start = time.perf_counter()
     ttft: float | None = None
@@ -107,7 +122,7 @@ async def ask_stream(
         if on_delta is not None:
             on_delta(chunk)
 
-    async with agent.run_stream_events(
+    async with agent, agent.run_stream_events(
         prompt,
         deps=active_deps,
         message_history=message_history,
