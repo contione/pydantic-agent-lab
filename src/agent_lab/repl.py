@@ -26,6 +26,7 @@ from agent_lab.compaction import (
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.mcp_client import LoadedMCPConfig, load_mcp_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel
+from agent_lab.plugins import LoadedPlugin, PluginManager
 from agent_lab.rules import build_dynamic_instructions, discover_rules_files
 from agent_lab.skills import discover_skills
 from agent_lab.storage import SessionStore, SessionSummary, StoredSession, new_session_id
@@ -203,6 +204,7 @@ SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/system_prompt [add <text>|reset]", "Inspect or update dynamic system prompt & AGENTS.md rules"),
     ("/skills", "List discovered SKILL.md skills available for on-demand loading"),
     ("/mcp", "List configured MCP servers from mcp_servers.json"),
+    ("/plugins [enable|disable <name>]", "List or toggle dynamically loaded plugins"),
     ("/sessions [n]", "List recent persisted sessions from SQLite (config.db)"),
     ("/resume <id>", "Resume a saved session by full ID or unique prefix"),
     ("/clear", "Clear conversation history and start a new session ID"),
@@ -269,6 +271,23 @@ def render_mcp_table(loaded: LoadedMCPConfig, console: Console) -> None:
             "yes" if entry.defer_loading else "no",
             target,
         )
+    console.print(table)
+
+
+def render_plugins_table(plugins: dict[str, LoadedPlugin], console: Console) -> None:
+    """Render discovered plugins as a Rich Table."""
+    if not plugins:
+        console.print("[dim]No plugins discovered (add *.py files to ~/.mini_pup/plugins/).[/dim]")
+        return
+    table = Table(title="Discovered Plugins", header_style="bold cyan")
+    table.add_column("Plugin", style="bold")
+    table.add_column("Source")
+    table.add_column("Status")
+    table.add_column("Description")
+    for name in sorted(plugins):
+        item = plugins[name]
+        status_str = "[green]enabled[/green]" if item.enabled else "[yellow]disabled[/yellow]"
+        table.add_row(item.name, item.source, status_str, item.description)
     console.print(table)
 
 
@@ -454,6 +473,19 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
     if cmd == "/mcp":
         loaded = load_mcp_config(session.deps.workspace_root)
         render_mcp_table(loaded, console)
+        return True
+
+    if cmd == "/plugins":
+        manager = PluginManager(session.deps.workspace_root)
+        sub = arg.split(maxsplit=1)
+        if len(sub) == 2 and sub[0].lower() in ("enable", "disable"):
+            enable_flag = sub[0].lower() == "enable"
+            target_name = sub[1].strip()
+            manager.set_enabled(target_name, enabled=enable_flag)
+            verb = "Enabled" if enable_flag else "Disabled"
+            console.print(f"[green]{verb} plugin[/green] [cyan]{target_name}[/cyan].")
+            return True
+        render_plugins_table(manager.discover(), console)
         return True
 
     if cmd == "/sessions":
