@@ -16,7 +16,7 @@ from rich.table import Table
 from agent_lab import __version__
 from agent_lab.agent import ask_once
 from agent_lab.config import has_secret, load_config
-from agent_lab.model_factory import ModelFactory, ResolvedModel
+from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
 
 app = typer.Typer(
     name="mini-pup",
@@ -69,7 +69,7 @@ def models(
         ),
     ] = None,
 ) -> None:
-    """List configured providers, API key status, and model aliases."""
+    """Show active default model, custom provider overrides, and configured aliases."""
     load_dotenv()
     try:
         cfg = load_config(config_path=config)
@@ -77,28 +77,46 @@ def models(
         console.print(f"[bold red]Config Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from None
 
-    table = Table(title="Configured Providers", header_style="bold cyan")
-    table.add_column("Provider", style="bold")
-    table.add_column("Kind")
-    table.add_column("Default Model")
-    table.add_column("Base URL")
-    table.add_column("API Key Env")
-    table.add_column("Key Status")
+    console.print(f"[bold]Default model:[/bold] [cyan]{cfg.default_model}[/cyan]")
+    console.print(
+        "[dim]All pydantic-ai built-in providers (deepseek, anthropic, openai, moonshotai, "
+        "google, openrouter, ollama, ...) work out of the box via `<provider>:<model_id>`.[/dim]"
+    )
 
-    for name, prov in sorted(cfg.providers.items()):
-        key_ok = has_secret(prov.api_key_env)
-        status_text = "[green]configured[/green]" if key_ok else "[yellow]missing[/yellow]"
-        table.add_row(
-            name,
-            prov.kind,
-            prov.default_model or "-",
-            prov.base_url or "<required via --base-url>",
-            prov.api_key_env,
-            status_text,
-        )
+    if cfg.providers:
+        table = Table(title="Custom Providers / Overrides", header_style="bold cyan")
+        table.add_column("Provider", style="bold")
+        table.add_column("Type")
+        table.add_column("Base URL")
+        table.add_column("API Key Env")
+        table.add_column("Key Status")
 
-    console.print(table)
-    console.print(f"\n[bold]Default model:[/bold] [cyan]{cfg.default_model}[/cyan]")
+        for name, prov in sorted(cfg.providers.items()):
+            kind_label = (
+                "built-in override"
+                if is_builtin_provider(name) and prov.mode != "openai-compatible"
+                else "openai-compatible"
+            )
+            if prov.api_key_env:
+                status_text = (
+                    "[green]configured[/green]"
+                    if has_secret(prov.api_key_env)
+                    else "[yellow]missing[/yellow]"
+                )
+            else:
+                status_text = "[dim]provider default[/dim]"
+
+            table.add_row(
+                name,
+                kind_label,
+                prov.base_url or "<provider default>",
+                prov.api_key_env or "<provider default>",
+                status_text,
+            )
+        console.print()
+        console.print(table)
+    else:
+        console.print("\n[dim]No custom providers configured (add them in mini-pup.toml).[/dim]")
 
     if cfg.aliases:
         alias_table = Table(title="Model Aliases", header_style="bold magenta")
@@ -118,7 +136,7 @@ def ask(
         typer.Option(
             "--model",
             "-m",
-            help="Model spec (`provider:model_id`) or alias (e.g. `claude`, `kimi`).",
+            help="Model spec (`provider:model_id`) or configured alias.",
         ),
     ] = None,
     base_url: Annotated[

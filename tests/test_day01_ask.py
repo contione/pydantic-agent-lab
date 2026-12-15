@@ -27,8 +27,6 @@ def test_cli_ask_command_with_mocked_model(monkeypatch: pytest.MonkeyPatch) -> N
     fake_resolved = ResolvedModel(
         spec=ModelSpec(provider="deepseek", model_id="deepseek-v4-flash"),
         model=TestModel(custom_output_text="CLI test ok"),
-        base_url="https://api.deepseek.com",
-        api_key_env="DEEPSEEK_API_KEY",
     )
     monkeypatch.setattr(cli, "resolve_model", lambda **_: fake_resolved)
 

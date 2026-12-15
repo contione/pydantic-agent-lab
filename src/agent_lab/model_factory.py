@@ -1,20 +1,18 @@
-"""Day 2: Multi-provider ModelFactory with `provider:model_id` parsing."""
+"""Day 2: Thin ModelFactory delegating built-ins to pydantic-ai's `infer_model()`."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
-from pydantic import BaseModel
-from pydantic_ai.models import Model
-from pydantic_ai.models.anthropic import AnthropicModel
+from pydantic import BaseModel, SecretStr
+from pydantic_ai.exceptions import UserError
+from pydantic_ai.models import Model, infer_model
 from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.providers.anthropic import AnthropicProvider
-from pydantic_ai.providers.deepseek import DeepSeekProvider
-from pydantic_ai.providers.moonshotai import MoonshotAIProvider
-from pydantic_ai.providers.openai import OpenAIProvider
+from pydantic_ai.providers import Provider, infer_provider_class
 from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
 
-from agent_lab.config import AppConfig, ProviderConfig, default_config, resolve_secret
+from agent_lab.config import AppConfig, ProviderOverride, resolve_secret
 
 
 class ModelSpec(BaseModel):
@@ -36,18 +34,19 @@ class ResolvedModel:
 
     spec: ModelSpec
     model: Model
-    base_url: str
-    api_key_env: str
+
+
+def is_builtin_provider(provider_name: str) -> bool:
+    """Return True if `pydantic-ai` natively knows this provider name."""
+    try:
+        infer_provider_class(provider_name)
+    except ValueError:
+        return False
+    return True
 
 
 def parse_model_spec(raw: str, config: AppConfig) -> ModelSpec:
-    """Parse a user model string (`provider:model_id` or configured alias).
-
-    Examples:
-    - `deepseek:deepseek-v4-flash` -> ModelSpec(provider="deepseek", model_id="deepseek-v4-flash")
-    - `anthropic:claude-sonnet-4-5` -> ModelSpec(provider="anthropic", model_id="claude-sonnet-4-5")
-    - `claude` (alias) -> ModelSpec(provider="anthropic", model_id="claude-sonnet-4-5", alias="claude")
-    """
+    """Parse a user model string (`provider:model_id` or configured alias)."""
     cleaned = raw.strip()
     if not cleaned:
         raise ValueError("Model specification cannot be empty.")
@@ -58,10 +57,13 @@ def parse_model_spec(raw: str, config: AppConfig) -> ModelSpec:
         cleaned = config.aliases[cleaned].strip()
 
     if ":" not in cleaned:
-        available_aliases = ", ".join(sorted(config.aliases))
+        hint = (
+            f" or a known alias ({', '.join(sorted(config.aliases))})"
+            if config.aliases
+            else ""
+        )
         raise ValueError(
-            f"Invalid model specification '{raw}'. Expected '<provider>:<model_id>' "
-            f"or a known alias ({available_aliases})."
+            f"Invalid model specification '{raw}'. Expected '<provider>:<model_id>'{hint}."
         )
 
     provider_name, model_id = (part.strip() for part in cleaned.split(":", 1))
@@ -70,24 +72,26 @@ def parse_model_spec(raw: str, config: AppConfig) -> ModelSpec:
             f"Invalid model specification '{raw}'. Expected format '<provider>:<model_id>'."
         )
 
-    if provider_name not in config.providers:
-        available = ", ".join(sorted(config.providers))
-        raise ValueError(
-            f"Unknown provider '{provider_name}' in '{raw}'. "
-            f"Available providers: {available}."
-        )
-
     return ModelSpec(provider=provider_name, model_id=model_id, alias=alias_used)
 
 
 class ModelFactory:
-    """Factory that resolves `provider:model_id` strings into pydantic-ai `Model` instances."""
+    """Thin model resolver layered on top of `pydantic_ai.models.infer_model`.
+
+    - Native pydantic-ai providers (deepseek, anthropic, openai, moonshotai, google,
+      openrouter, ollama, ...) are delegated directly to `infer_model()` without
+      re-implementing provider dispatch.
+    - Custom `base_url` / `api_key_env` overrides inject a custom `provider_factory`
+      into `infer_model()`.
+    - Custom gateways (unknown to pydantic-ai, or configured with `mode = "openai-compatible"`)
+      are instantiated with `OpenAICompatibleProvider` + `OpenAIChatModel`.
+    """
 
     def __init__(self, config: AppConfig | None = None) -> None:
-        self.config = config or default_config()
+        self.config = config or AppConfig()
 
     def parse(self, model_spec: str | None = None) -> ModelSpec:
-        """Parse a model string (or default model when None) against current config."""
+        """Parse a model string (or `config.default_model` when None)."""
         target = model_spec if model_spec is not None else self.config.default_model
         return parse_model_spec(target, self.config)
 
@@ -100,52 +104,67 @@ class ModelFactory:
     ) -> ResolvedModel:
         """Build a configured pydantic-ai `Model` wrapped in `ResolvedModel`."""
         spec = self.parse(model_spec)
-        provider_cfg: ProviderConfig = self.config.providers[spec.provider]
+        override: ProviderOverride | None = self.config.providers.get(spec.provider)
 
-        effective_base_url = base_url if base_url is not None else provider_cfg.base_url
-        effective_api_key_env = (
-            api_key_env if api_key_env is not None else provider_cfg.api_key_env
+        effective_base_url = (
+            base_url if base_url is not None else (override.base_url if override else None)
         )
-        secret = resolve_secret(effective_api_key_env, provider_name=spec.provider)
+        effective_api_key_env = (
+            api_key_env
+            if api_key_env is not None
+            else (override.api_key_env if override else None)
+        )
+        force_openai_compat = override is not None and override.mode == "openai-compatible"
+        native = is_builtin_provider(spec.provider)
 
-        model: Model
-        resolved_base_url: str
-
-        if provider_cfg.kind == "deepseek":
-            provider = DeepSeekProvider(api_key=secret, base_url=effective_base_url)
-            model = OpenAIChatModel(spec.model_id, provider=provider)
-            resolved_base_url = provider.base_url
-        elif provider_cfg.kind == "openai":
-            provider = OpenAIProvider(api_key=secret, base_url=effective_base_url)
-            model = OpenAIChatModel(spec.model_id, provider=provider)
-            resolved_base_url = provider.base_url
-        elif provider_cfg.kind == "openai-chat":
+        # Case 1: Custom gateway (not a pydantic-ai built-in, or forced openai-compatible)
+        if not native or force_openai_compat:
             if not effective_base_url:
                 raise ValueError(
-                    f"Provider '{spec.provider}' (kind='openai-chat') requires a `base_url`. "
-                    "Pass `--base-url` or configure it in `mini-pup.toml`."
+                    f"Unknown built-in provider '{spec.provider}'. To use it as a custom "
+                    "OpenAI-compatible gateway, configure `base_url` in `mini-pup.toml` "
+                    "or pass `--base-url`."
                 )
-            provider = OpenAICompatibleProvider(
+            secret: SecretStr | None = (
+                resolve_secret(effective_api_key_env, provider_name=spec.provider)
+                if effective_api_key_env
+                else None
+            )
+            compat_provider = OpenAICompatibleProvider(
                 spec.provider,
                 base_url=effective_base_url,
                 api_key=secret,
             )
-            model = OpenAIChatModel(spec.model_id, provider=provider)
-            resolved_base_url = provider.base_url
-        elif provider_cfg.kind == "anthropic":
-            provider = AnthropicProvider(api_key=secret, base_url=effective_base_url)
-            model = AnthropicModel(spec.model_id, provider=provider)
-            resolved_base_url = provider.base_url
-        elif provider_cfg.kind == "moonshotai":
-            provider = MoonshotAIProvider(api_key=secret, base_url=effective_base_url)
-            model = OpenAIChatModel(spec.model_id, provider=provider)
-            resolved_base_url = provider.base_url
-        else:  # pragma: no cover - guarded by Pydantic Literal validation
-            raise ValueError(f"Unsupported provider kind: {provider_cfg.kind}")
+            return ResolvedModel(
+                spec=spec,
+                model=OpenAIChatModel(spec.model_id, provider=compat_provider),
+            )
 
-        return ResolvedModel(
-            spec=spec,
-            model=model,
-            base_url=resolved_base_url,
-            api_key_env=effective_api_key_env,
-        )
+        # Case 2: Native pydantic-ai provider without custom overrides -> pure infer_model()
+        if effective_base_url is None and effective_api_key_env is None:
+            try:
+                model = infer_model(spec.canonical)
+            except UserError as exc:
+                raise ValueError(str(exc)) from None
+            return ResolvedModel(spec=spec, model=model)
+
+        # Case 3: Native pydantic-ai provider with custom base_url and/or api_key_env override
+        provider_cls = infer_provider_class(spec.provider)
+        kwargs: dict[str, Any] = {}
+        if effective_base_url is not None:
+            kwargs["base_url"] = effective_base_url
+        if effective_api_key_env is not None:
+            kwargs["api_key"] = resolve_secret(
+                effective_api_key_env,
+                provider_name=spec.provider,
+            )
+
+        def _custom_provider_factory(_name: str) -> Provider[Any]:
+            return provider_cls(**kwargs)
+
+        try:
+            model = infer_model(spec.canonical, provider_factory=_custom_provider_factory)
+        except (TypeError, UserError) as exc:
+            raise ValueError(str(exc)) from None
+
+        return ResolvedModel(spec=spec, model=model)
