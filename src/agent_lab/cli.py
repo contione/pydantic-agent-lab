@@ -13,11 +13,8 @@ from typing import Annotated
 import typer
 from dotenv import load_dotenv
 from pydantic_ai import ModelMessage
-from pydantic_ai.usage import RunUsage
 from rich.console import Console
-from rich.markdown import Markdown
 from rich.panel import Panel
-from rich.syntax import Syntax
 from rich.table import Table
 
 from agent_lab import __version__
@@ -30,15 +27,18 @@ from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
 from agent_lab.pax_entry import build_pax_agent, launch_pax_tui
 from agent_lab.plugins import PluginManager
-from agent_lab.repl import (
-    ChatSession,
+from agent_lab.repl import ChatSession, run_chat_repl
+from agent_lab.storage import SessionStore
+from agent_lab.telemetry import TelemetryHandle, configure_telemetry, format_trace_tree
+from agent_lab.ui import (
+    MarkdownBlockSplitter,
+    format_usage_footer,
+    render_diff_panel,
+    render_markdown,
     render_mcp_table,
     render_plugins_table,
     render_sessions_table,
-    run_chat_repl,
 )
-from agent_lab.storage import SessionStore
-from agent_lab.telemetry import TelemetryHandle, configure_telemetry, format_trace_tree
 from agent_lab.web import create_web_app
 from agent_lab.worktree import (
     WorktreeSession,
@@ -72,72 +72,24 @@ def resolve_model(
     )
 
 
-def _format_usage_footer(
-    *,
-    model_name: str,
-    elapsed: float,
-    usage: RunUsage,
-    ttft: float | None = None,
-) -> str:
-    """Format dimmed run metrics footer line."""
-    parts = [f"model={model_name}", f"time={elapsed:.2f}s"]
-    if ttft is not None:
-        parts.append(f"ttft={ttft:.2f}s")
-    parts.extend(
-        [
-            f"requests={usage.requests}",
-            f"in={usage.input_tokens}",
-            f"out={usage.output_tokens}",
-            f"total={usage.total_tokens}",
-        ]
+_MarkdownBlockSplitter = MarkdownBlockSplitter
+_format_usage_footer = format_usage_footer
+_render_markdown = render_markdown
+
+
+def _parse_permission_mode(permission: str) -> PermissionMode:
+    """Validate and narrow CLI permission flag without type ignores."""
+    if permission == "read-only":
+        return "read-only"
+    if permission == "ask":
+        return "ask"
+    if permission == "full":
+        return "full"
+    console.print(
+        f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
+        "Choose from: read-only, ask, full."
     )
-    return f"[dim]{' | '.join(parts)}[/dim]"
-
-
-class _MarkdownBlockSplitter:
-    """Incrementally splits streamed Markdown into completed blocks for zero-duplication rendering."""
-
-    def __init__(self) -> None:
-        self._line_buf: str = ""
-        self._block_lines: list[str] = []
-        self._fence_char: str | None = None
-
-    def feed(self, chunk: str) -> list[str]:
-        """Consume a delta chunk and return any newly completed Markdown blocks."""
-        self._line_buf += chunk
-        completed: list[str] = []
-
-        while "\n" in self._line_buf:
-            line, self._line_buf = self._line_buf.split("\n", 1)
-            stripped = line.lstrip()
-            self._block_lines.append(line)
-
-            if self._fence_char is None:
-                if stripped.startswith(("```", "~~~")):
-                    self._fence_char = stripped[:3]
-                elif stripped == "" and any(item.strip() for item in self._block_lines):
-                    completed.append("\n".join(self._block_lines).strip())
-                    self._block_lines.clear()
-            elif stripped.startswith(self._fence_char):
-                self._fence_char = None
-                completed.append("\n".join(self._block_lines).strip())
-                self._block_lines.clear()
-
-        return completed
-
-    def flush(self) -> str | None:
-        """Return any remaining unemitted Markdown content."""
-        if self._line_buf:
-            self._block_lines.append(self._line_buf)
-            self._line_buf = ""
-        remaining = "\n".join(self._block_lines).strip()
-        self._block_lines.clear()
-        return remaining or None
-
-
-def _render_markdown(text: str) -> Markdown:
-    """Render Markdown with Rich's native Markdown renderer."""
-    return Markdown(text)
+    raise typer.Exit(code=1)
 
 
 def _cli_approval_handler(action: str, detail: str) -> bool:
@@ -212,13 +164,7 @@ async def _run_streaming_ask(
             return
         summary_line, diff_body = result_text.split("\n", 1)
         status.stop()
-        console.print(
-            Panel(
-                Syntax(diff_body, "diff", background_color="default", word_wrap=True),
-                title=f"[bold green]{summary_line}[/bold green]",
-                border_style="green",
-            )
-        )
+        console.print(render_diff_panel(diff_body, title=summary_line))
         status.update(f"[cyan]Streaming with {resolved.spec.canonical}...[/cyan]")
         status.start()
 
@@ -305,12 +251,7 @@ def web(
     import uvicorn
 
     load_dotenv()
-    if permission not in ("read-only", "ask", "full"):
-        console.print(
-            f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
-            "Choose from: read-only, ask, full."
-        )
-        raise typer.Exit(code=1)
+    perm_mode = _parse_permission_mode(permission)
 
     try:
         resolved = resolve_model(model_spec=model, config_path=config)
@@ -318,7 +259,6 @@ def web(
         console.print(f"[bold red]Config Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from None
 
-    perm_mode: PermissionMode = permission  # type: ignore[assignment]
     asgi_app = create_web_app(
         resolved=resolved,
         workspace_root=workspace or Path.cwd(),
@@ -594,7 +534,7 @@ def ask(
             f"[dim](branch {wt_session.branch_name})[/dim]"
         )
 
-    perm_mode: PermissionMode = permission  # type: ignore[assignment]
+    perm_mode = _parse_permission_mode(permission)
     deps = WorkspaceDeps(
         workspace_root=active_root,
         permission_mode=perm_mode,
@@ -689,12 +629,7 @@ def classify(
 ) -> None:
     """Classify a coding request into a strongly-typed CodeIntent using WorkspaceDeps."""
     load_dotenv()
-    if permission not in ("read-only", "ask", "full"):
-        console.print(
-            f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
-            "Choose from: read-only, ask, full."
-        )
-        raise typer.Exit(code=1)
+    perm_mode = _parse_permission_mode(permission)
 
     try:
         cfg = load_config(config_path=config)
@@ -703,7 +638,6 @@ def classify(
         console.print(f"[bold red]Config Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from None
 
-    perm_mode: PermissionMode = permission  # type: ignore[assignment]
     deps = WorkspaceDeps(
         workspace_root=workspace or Path.cwd(),
         permission_mode=perm_mode,
@@ -814,12 +748,7 @@ def chat(
 ) -> None:
     """Start an interactive multi-turn chat powered by Pydantic AI Pax TUI (or classic REPL)."""
     load_dotenv()
-    if permission not in ("read-only", "ask", "full"):
-        console.print(
-            f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
-            "Choose from: read-only, ask, full."
-        )
-        raise typer.Exit(code=1)
+    perm_mode = _parse_permission_mode(permission)
 
     if ui not in ("auto", "pax", "classic"):
         console.print(
@@ -832,14 +761,13 @@ def chat(
         ui == "auto" and db is None and sys.stdin.isatty() and sys.stdout.isatty()
     )
     if use_pax:
-        perm_mode_pax: PermissionMode = permission  # type: ignore[assignment]
         try:
             agent, deps = build_pax_agent(
                 model_spec=model,
                 base_url=base_url,
                 api_key_env=api_key_env,
                 workspace=workspace,
-                permission=perm_mode_pax,
+                permission=perm_mode,
                 config_path=config,
             )
         except (FileNotFoundError, TypeError, ValueError) as exc:
@@ -865,7 +793,6 @@ def chat(
         console.print(f"[bold red]Config Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from None
 
-    perm_mode: PermissionMode = permission  # type: ignore[assignment]
     deps = WorkspaceDeps(
         workspace_root=workspace or Path.cwd(),
         permission_mode=perm_mode,

@@ -1,0 +1,79 @@
+name: SWE-bench Lite Eval (Docker)
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Model spec for mini-pup (e.g. deepseek:deepseek-v4-flash)"
+        required: true
+        default: "deepseek:deepseek-v4-flash"
+      limit:
+        description: "Max SWE-bench Lite instances to evaluate (e.g. 10 or 300)"
+        required: true
+        default: "10"
+
+jobs:
+  swebench-lite:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install project & SWE-bench harness
+        run: |
+          uv sync --extra dev --python 3.12
+          uv pip install datasets swebench
+
+      - name: Export SWE-bench Lite dataset to JSONL
+        run: |
+          uv run python -c "
+          import json
+          from datasets import load_dataset
+          ds = load_dataset('princeton-nlp/SWE-bench_Lite', split='test')
+          with open('swe_bench_lite.jsonl', 'w', encoding='utf-8') as f:
+              for row in ds:
+                  f.write(json.dumps({
+                      'instance_id': row['instance_id'],
+                      'repo': row['repo'],
+                      'base_commit': row['base_commit'],
+                      'problem_statement': row['problem_statement'],
+                  }) + '\n')
+          "
+
+      - name: Generate patches with mini-pup
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          uv run python scripts/run_swebench_lite.py \
+            --dataset swe_bench_lite.jsonl \
+            --repos-dir /tmp/swebench-repos \
+            --model "${{ inputs.model }}" \
+            --limit "${{ inputs.limit }}" \
+            --out swebench_predictions.jsonl
+
+      - name: Run official SWE-bench Lite Docker evaluation
+        run: |
+          uv run python -m swebench.harness.run_evaluation \
+            --dataset_name princeton-nlp/SWE-bench_Lite \
+            --predictions_path swebench_predictions.jsonl \
+            --max_workers 4 \
+            --run_id "mini-pup-${{ github.run_id }}"
+
+      - name: Upload SWE-bench Lite artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swebench-lite-results-${{ github.run_id }}
+          path: |
+            swebench_predictions.jsonl
+            *.json

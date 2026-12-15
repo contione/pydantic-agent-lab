@@ -50,26 +50,31 @@ Day 21 是整个 21 天 Coding Agent 实战计划的收官日，目标是把前 
 - `uv run mini-pup status`：正确输出 `mini-pup v1.0.0`
 - `uv run python scripts/run_swebench_lite.py --help`：参数解析正常
 
-### 4.2 `v1.0.0` 活体 Coding Agent Eval 基准评测（`deepseek:deepseek-v4-flash`）
+### 4.2 `v1.0.0` 活体 Coding Agent Eval 基准评测（10 题升级版，`deepseek:deepseek-v4-flash`）
 
 执行命令：
 ```powershell
 uv run mini-pup eval -m deepseek:deepseek-v4-flash --out docs/evals/v1.0.0-eval-report.json
 ```
 
-| Task ID | Category | Result | Latency | Requests | Total Tokens | Cost (USD) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| `read-architecture-secret` | `read_code` | **PASS** | 1.34s | 2 | 7,146 | `$0.000437` |
-| `fix-divide-bug` | `fix_bug` | **PASS** | 4.20s | 5 | 19,050 | `$0.000702` |
-| `write-unit-test` | `write_test` | **PASS** | 3.91s | 4 | 15,053 | `$0.000646` |
-| `refactor-add-default` | `refactor` | **PASS** | 4.38s | 5 | 19,017 | `$0.000704` |
-| `grep-and-count` | `tool_accuracy` | **PASS** | 0.74s | 2 | 6,907 | `$0.000337` |
-| **汇总 (Pass@1)** | **5 Tasks** | **5/5 (100.0%)** | **Avg 2.92s** | **18** | **67,173** | **`$0.002826`** |
+| Task ID | Category | Result | Latency | Total Tokens | Cost (USD) |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| `read-architecture-secret` | `read_code` | **PASS** | 1.43s | 6,879 | `$0.000352` |
+| `fix-divide-bug` | `fix_bug` | **PASS** | 6.21s | 18,973 | `$0.000676` |
+| `write-unit-test` | `write_test` | **PASS** | 5.95s | 15,087 | `$0.000656` |
+| `refactor-add-default` | `refactor` | **PASS** | 6.13s | 19,304 | `$0.000673` |
+| `grep-and-count` | `tool_accuracy` | **PASS** | 1.12s | 6,887 | `$0.000350` |
+| `multi-file-pricing-bug` | `multi_file_fix` | **PASS** | 11.65s | 23,391 | `$0.001354` |
+| `api-signature-migration` | `multi_file_refactor` | **PASS** | 7.86s | 26,712 | `$0.001200` |
+| `lru-cache-edge-cases` | `algorithm` | **PASS** | 7.58s | 21,129 | `$0.000987` |
+| `error-recovery-parser` | `debug_recovery` | **PASS** | 11.41s | 27,291 | `$0.001250` |
+| `security-audit-sqli` | `security_review` | **PASS** | 6.99s | 19,951 | `$0.000822` |
+| **汇总 (Pass@1)** | **10 Tasks** | **10/10 (100.0%)** | **Avg 6.63s** | **185,604** | **`$0.008321`** |
 
 ### 4.3 官方 SWE-bench Lite（300 实例 Docker Harness）验收状态说明
 
 > [!IMPORTANT]
-> **环境透明说明**：当前本地 Windows 开发机未安装 Docker Engine，因此无法在本机直接拉起官方 `swebench.harness.run_evaluation` 的 300 个 Linux Docker 容器执行完整打分（我们严格遵守不编造评测分数的原则）。
+> **环境透明说明**：当前本地 Windows 开发机未安装 Docker Engine / WSL2，因此无法在本机直接拉起官方 `swebench.harness.run_evaluation` 的 Linux Docker 容器（严格遵守不编造分数的原则）。本项目已交付 **GitHub Actions 一键 Docker 评测工作流**（[`.github/workflows/swebench-lite.yml`](../../.github/workflows/swebench-lite.yml)）与本地脚本 [`scripts/run_swebench_lite.py`](../../scripts/run_swebench_lite.py)，在 GitHub Actions `ubuntu-latest` 配置 `DEEPSEEK_API_KEY` Secret 即可直接跑出官方 SWE-bench Lite Resolved Rate。
 
 本项目已完整交付 SWE-bench Lite 端到端适配层（`src/agent_lab/evals.py`）与自动化批处理脚本（`scripts/run_swebench_lite.py`），在任意具备 Docker 环境的 Linux/macOS/WSL2 机器上可执行以下命令完成官方 300 实例打分：
 
