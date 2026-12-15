@@ -10,12 +10,12 @@
 1. **异步流式执行层（`src/agent_lab/agent.py`）**：
    - 新增不可变数据类 `StreamTurnResult`（包含 `output`、`usage`、`elapsed_seconds`、`ttft_seconds`）。
    - 新增 `async def ask_stream(...)`：基于 `async with agent.run_stream(prompt) as result:` 消费 `result.stream_text(delta=True, debounce_by=None)`，记录首字延迟（TTFT），并通过 `on_delta` 回调逐块推送增量文本；流结束后调用 `await result.get_output()` 确保完整输出与 `result.usage` 统计准确落袋。
-2. **终端增量流式输出与优雅中断（`src/agent_lab/cli.py`）**：
-   - 首字到达前显示 `console.status("Thinking with ...")` 思考动画；
-   - 首字一到立即停止动画，逐块增量打印文本（`markup=False, highlight=False, soft_wrap=True`），彻底避免 Rich `Live` 在 Windows / IDE 内置终端中因光标回退失效导致的重复刷屏问题；
+2. **实时流式 Markdown 渲染与优雅中断（`src/agent_lab/cli.py`）**：
+   - 首字到达前显示 `console.status("Thinking with ...")` 思考动画，避免 `Live` 与 `pydantic-ai` 启动 Banner 抢占光标；
+   - 首字一到立刻停掉动画，启动 `Live(..., vertical_overflow="ellipsis", transient=True)` 实时渲染自定义 `_CleanMarkdown`（参考 `pydantic-ai` 官方 `SimpleCodeBlock`，去掉代码块整行背景填充，消除 Windows/IDE 终端换行导致的重复刷屏）；
+   - 流式结束（或 `Ctrl+C` 中断）时，`Live(transient=True)` 自动擦除临时预览，再一次性输出完整带语法高亮的 Markdown；
    - 底部统一输出统计信息：`model=... | time=...s | ttft=...s | requests=... | in=... | out=... | total=...`；
-   - 新增 `--stream / --no-stream` 开关（默认流式开启；`--no-stream` 使用 Rich `Markdown` 渲染完整结果）；
-   - 捕获 `(KeyboardInterrupt, asyncio.CancelledError)`，按下 `Ctrl+C` 时保留已输出内容并打印 `Interrupted by user.`，以 POSIX 标准退出码 `130` 优雅退出，不打印原始堆栈。
+   - 支持 `--stream / --no-stream` 开关；捕获 `(KeyboardInterrupt, asyncio.CancelledError)`，按下 `Ctrl+C` 时保留已生成的 Markdown 内容并以退出码 `130` 优雅退出。
 3. **离线异步单测（`tests/test_day03_streaming.py`）**：
    - 使用 `pytest-asyncio` + `TestModel` 覆盖流式快照回调、TTFT/usage 记录、CLI 流式渲染、`--no-stream` 模式以及 `Ctrl+C` 中断返回退出码 `130`。
 
@@ -45,9 +45,12 @@ async with agent.run_stream(prompt) as result:
         └──► usage = result.usage   (property: requests / in / out / total)
 ```
 
-1. **为什么最终选用 `result.stream_text(delta=True)` 增量输出，而不是 `Rich Live` 全量重绘？**
-   - 实测发现，在部分 IDE 内置终端 / Windows 终端中，Rich `Live` 依赖 ANSI 光标上移（cursor up）来擦除旧行并重绘整篇 `Markdown`；遇到宽字符（中文）、代码块整行换行或 `pydantic-ai` 启动 Banner 穿插时，光标行数计算容易偏移，导致每次刷新都把历史文本重复打印一遍。
-   - 改为 `stream_text(delta=True, debounce_by=None)` 后，只在首字前展示 `console.status(...)` 动画，首字到达立刻停止动画并逐 chunk 增量输出，**零光标回退、跨终端 100% 永不重复**。
+1. **如何兼得“实时 Markdown 语法高亮”与“Windows/IDE 终端零重复刷屏”？**
+   - 实测踩坑发现，Rich `Live` 在终端重复打印有两大元凶：① `Live` 启动太早，被 `pydantic-ai` 往 `stderr` 输出的 Banner 打乱了光标计数；② Rich 默认 `CodeBlock` 会画铺满整行宽度的背景色块，在部分 Windows/IDE 终端里触发折行错位，导致光标上移少算行。
+   - 对齐 `pydantic-ai` 官方 `_cli` 源码的三步解法：
+     1. 收到首个非空 delta 后才启动 `Live`（此时 Banner 已打印完毕）；
+     2. 使用 `_CleanCodeBlock`（`background_color="default", word_wrap=True`）替代默认整行背景色代码块，保留完整语法高亮且不错位、易复制；
+     3. `Live` 使用 `vertical_overflow="ellipsis", transient=True`，流结束时擦除临时预览并一次性输出完整 Markdown。
 2. **`await result.get_output()` 与 `result.usage`**：
    - 流式迭代结束后调用 `await result.get_output()` 可确保底层流完整收尾并完成输出校验，随后访问 `result.usage` 属性拿到完整的 `input_tokens / output_tokens / total_tokens`。
 3. **`Ctrl+C` 优雅中断（Exit Code `130`）**：

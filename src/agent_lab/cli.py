@@ -5,15 +5,18 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, ClassVar
 
 import typer
 from dotenv import load_dotenv
 from pydantic_ai.usage import RunUsage
-from rich.console import Console
-from rich.markdown import Markdown
+from rich.console import Console, ConsoleOptions, RenderResult
+from rich.live import Live
+from rich.markdown import CodeBlock, Markdown
 from rich.panel import Panel
+from rich.syntax import Syntax
 from rich.table import Table
+from rich.text import Text
 
 from agent_lab import __version__
 from agent_lab.agent import StreamTurnResult, ask_once, ask_stream
@@ -67,19 +70,57 @@ def _format_usage_footer(
     return f"[dim]{' | '.join(parts)}[/dim]"
 
 
+class _CleanCodeBlock(CodeBlock):
+    """CodeBlock without full-width background fill (prevents Windows/IDE wrap glitches)."""
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        code = str(self.text).rstrip()
+        if self.lexer_name:
+            yield Text(f"```{self.lexer_name}", style="dim")
+        yield Syntax(
+            code,
+            self.lexer_name or "text",
+            theme=self.theme,
+            background_color="default",
+            word_wrap=True,
+        )
+        yield Text("```", style="dim")
+
+
+class _CleanMarkdown(Markdown):
+    """Markdown renderer using `_CleanCodeBlock` for clean streaming and copy-paste."""
+
+    elements: ClassVar[dict[str, type]] = {**Markdown.elements, "fence": _CleanCodeBlock}
+
+
+def _render_markdown(text: str) -> Markdown:
+    """Render Markdown with syntax highlighting and terminal-safe code blocks."""
+    return _CleanMarkdown(text)
+
+
 async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurnResult:
-    """Show a thinking spinner until first token, then stream incremental deltas cleanly."""
+    """Stream Markdown live after first token, then print the final Markdown cleanly once."""
     status = console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
     status.start()
-    started_output = False
+    buffer = ""
+    live: Live | None = None
 
     def _on_delta(chunk: str) -> None:
-        nonlocal started_output
-        if not started_output:
+        nonlocal buffer, live
+        buffer += chunk
+        if live is None:
             status.stop()
             console.print()
-            started_output = True
-        console.print(chunk, end="", markup=False, highlight=False, soft_wrap=True)
+            live = Live(
+                _render_markdown(buffer),
+                console=console,
+                refresh_per_second=12,
+                vertical_overflow="ellipsis",
+                transient=True,
+            )
+            live.start()
+        else:
+            live.update(_render_markdown(buffer))
 
     try:
         turn = await ask_stream(
@@ -87,14 +128,20 @@ async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurn
             model=resolved.model,
             on_delta=_on_delta,
         )
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        if live is not None:
+            live.stop()
+            live = None
+        if buffer:
+            console.print(_render_markdown(buffer))
+        raise
     finally:
         status.stop()
+        if live is not None:
+            live.stop()
 
-    if started_output:
-        console.print()
-    elif turn.output:
-        console.print()
-        console.print(turn.output, markup=False, highlight=False)
+    if turn.output:
+        console.print(_render_markdown(turn.output))
     return turn
 
 
@@ -242,7 +289,7 @@ def ask(
                 result = ask_once(prompt, model=resolved.model)
             elapsed = time.perf_counter() - start
             console.print()
-            console.print(Markdown(result.output))
+            console.print(_render_markdown(result.output))
             console.print()
             console.print(
                 _format_usage_footer(
