@@ -3,14 +3,24 @@
 ## Project Goal
 Build `mini-pup`, a clean, strongly-typed mini Coding Agent in 21 daily iterations on top of `pydantic-ai` (aligned with `pydantic-ai-harness` and `pydantic-ai-pax` / Code Puppy 1.0 architecture).
 
+## Daily Iteration Workflow (Mandatory)
+1. **Branch per day**: Create a dedicated feature branch `feat/day-XX-<topic>` for each day's work.
+2. **Detailed daily doc**: Every day MUST include a detailed markdown note at `docs/days/day-XX.md` covering:
+   - 本日目标与具体实现了什么
+   - 新增/修改了哪些文件，以及每个文件的职责和关键代码说明
+   - 核心概念与框架 API 解析
+   - 本地测试与真实模型验证结果
+3. **Default live-test model**: Use `deepseek-v4-flash` (`https://api.deepseek.com`, `DEEPSEEK_API_KEY`) for live integration smoke tests, plus `TestModel` for deterministic offline unit tests.
+4. **Quality gate**: Run `uv run ruff check .` and `uv run pytest -v` with zero warnings/errors before committing.
+
 ## Coding Conventions
 - Python 3.11+, managed with `uv`.
 - Strict type annotations everywhere; validate external inputs with Pydantic v2.
-- Keep each daily iteration small, runnable, and covered by at least one pytest check.
 - Never hardcode or commit plaintext API keys.
 
 ## Commands
-- `uv sync` — install dependencies
-- `uv run mini-pup status` — run CLI
-- `uv run pytest` — run tests
+- `uv sync --extra dev` — install dependencies
+- `uv run mini-pup status` — show CLI status
+- `uv run mini-pup ask "..."` — run single-turn prompt (default: `deepseek-v4-flash`)
+- `uv run pytest -v` — run tests
 - `uv run ruff check .` — lint
