@@ -6,12 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic_ai import Agent
+from pydantic_ai import Agent, ApprovalRequired, RunContext
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 from typer.testing import CliRunner
 
 from agent_lab import cli, pax_entry
 from agent_lab.deps import WorkspaceDeps
+from agent_lab.tools.shell import run_shell
 
 runner = CliRunner()
 
@@ -86,3 +88,32 @@ def test_cli_chat_rejects_invalid_ui_mode() -> None:
     res = runner.invoke(cli.app, ["chat", "--ui", "unknown"])
     assert res.exit_code == 1
     assert "Invalid UI mode" in res.stdout
+
+
+@pytest.mark.asyncio
+async def test_pax_approval_handler_defers_and_skips_when_approved(tmp_path: Path) -> None:
+    _, deps = pax_entry.build_pax_agent(
+        workspace=tmp_path,
+        permission="ask",
+        model_override=TestModel(call_tools=[]),
+    )
+    assert deps.approval_handler is pax_entry.pax_approval_handler
+
+    ctx_unapproved = RunContext(
+        deps=deps,
+        model=TestModel(call_tools=[]),
+        usage=RunUsage(),
+        tool_call_approved=False,
+    )
+    with pytest.raises(ApprovalRequired):
+        await run_shell(ctx_unapproved, "echo hi | findstr hi")
+
+    ctx_approved = RunContext(
+        deps=deps,
+        model=TestModel(call_tools=[]),
+        usage=RunUsage(),
+        tool_call_approved=True,
+    )
+    out = await run_shell(ctx_approved, "echo approved_ok")
+    assert "exit_code=0" in out
+    assert "approved_ok" in out
