@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -14,7 +15,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from agent_lab.agent import StreamTurnResult
+from agent_lab.agent import DEFAULT_INSTRUCTIONS, StreamTurnResult
 from agent_lab.compaction import (
     DEFAULT_COMPACT_THRESHOLD,
     CompactionOutcome,
@@ -24,6 +25,7 @@ from agent_lab.compaction import (
 )
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.model_factory import ModelFactory, ResolvedModel
+from agent_lab.rules import build_dynamic_instructions, discover_rules_files
 from agent_lab.storage import SessionStore, SessionSummary, StoredSession, new_session_id
 
 StreamTurnRunner = Callable[
@@ -196,6 +198,7 @@ SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/model [spec]", "Show current model or hot-swap model without losing context"),
     ("/context", "Show context window usage bar and auto-compaction threshold"),
     ("/compact [focus]", "Summarize older turns to shrink context window usage"),
+    ("/system_prompt [add <text>|reset]", "Inspect or update dynamic system prompt & AGENTS.md rules"),
     ("/sessions [n]", "List recent persisted sessions from SQLite (config.db)"),
     ("/resume <id>", "Resume a saved session by full ID or unique prefix"),
     ("/clear", "Clear conversation history and start a new session ID"),
@@ -374,6 +377,31 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
         with console.status("[cyan]Compacting conversation history...[/cyan]"):
             outcome = asyncio.run(session.compact(focus=arg or None))
         _render_compaction_result(outcome, console, auto=False)
+        return True
+
+    if cmd == "/system_prompt":
+        if arg.lower() == "reset":
+            session.deps = dataclasses.replace(session.deps, extra_instructions="")
+            console.print("[green]Custom session instructions cleared.[/green]")
+            return True
+        if arg.lower().startswith("add "):
+            extra = arg[4:].strip()
+            existing = session.deps.extra_instructions
+            combined = f"{existing}\n{extra}".strip() if existing else extra
+            session.deps = dataclasses.replace(session.deps, extra_instructions=combined)
+            console.print("[green]Appended custom session instruction.[/green]")
+            return True
+
+        rules = discover_rules_files(session.deps.workspace_root)
+        sources = ", ".join(f"{r.scope}:{r.path.name}" for r in rules) if rules else "none"
+        full_prompt = f"{DEFAULT_INSTRUCTIONS}\n\n{build_dynamic_instructions(session.deps)}"
+        console.print(
+            Panel(
+                full_prompt,
+                title=f"Dynamic System Prompt (rules: {sources})",
+                border_style="cyan",
+            )
+        )
         return True
 
     if cmd == "/sessions":

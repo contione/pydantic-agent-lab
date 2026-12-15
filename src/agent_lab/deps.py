@@ -21,6 +21,7 @@ class WorkspaceDeps:
     permission_mode: PermissionMode = "ask"
     config: AppConfig = field(default_factory=AppConfig)
     approval_handler: ApprovalHandler | None = None
+    extra_instructions: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "workspace_root", self.workspace_root.expanduser().resolve())
