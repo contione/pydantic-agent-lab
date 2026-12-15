@@ -23,6 +23,7 @@ from agent_lab import __version__
 from agent_lab.agent import StreamTurnResult, ask_once, ask_stream
 from agent_lab.config import has_secret, load_config
 from agent_lab.deps import PermissionMode, WorkspaceDeps
+from agent_lab.evals import builtin_eval_tasks, run_eval_suite
 from agent_lab.intent import classify_intent
 from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
@@ -267,13 +268,81 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 18 — Git Worktree Isolation & Safe Sandbox[/bold green]\n"
-            "Next : [yellow]Day 19 — Automated Eval Harness & SWE-bench Lite[/yellow]\n"
+            "Stage: [bold green]Day 19 — Automated Eval Harness & SWE-bench Lite Adapter[/bold green]\n"
+            "Next : [yellow]Day 20 — OpenTelemetry Observability & Tool Spans[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
         )
     )
+
+
+@app.command(name="eval")
+def run_eval(
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Model spec to evaluate (defaults to config default)."),
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional path to a TOML config file."),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", help="Optional JSON path to write the full EvalReport."),
+    ] = None,
+) -> None:
+    """Run the 5-task automated coding eval suite and report Pass@1, latency, and cost."""
+    load_dotenv()
+    try:
+        resolved = resolve_model(model_spec=model, config_path=config)
+    except (FileNotFoundError, TypeError, ValueError) as exc:
+        console.print(f"[bold red]Config Error:[/bold red] {exc}")
+        raise typer.Exit(code=1) from None
+
+    tasks = builtin_eval_tasks()
+    console.print(
+        f"[cyan]Running {len(tasks)} coding eval tasks with {resolved.spec.canonical}...[/cyan]"
+    )
+    report = asyncio.run(
+        run_eval_suite(tasks, model_spec=resolved.spec.canonical, model=resolved.model)
+    )
+
+    table = Table(title=f"Eval Report — {report.model_spec}", header_style="bold cyan")
+    table.add_column("Task ID", style="bold")
+    table.add_column("Category")
+    table.add_column("Result")
+    table.add_column("Time", justify="right")
+    table.add_column("Tokens", justify="right")
+    table.add_column("Cost", justify="right")
+    table.add_column("Detail")
+
+    for r in report.results:
+        badge = "[bold green]PASS[/bold green]" if r.passed else "[bold red]FAIL[/bold red]"
+        table.add_row(
+            r.task_id,
+            r.category,
+            badge,
+            f"{r.elapsed_seconds:.2f}s",
+            f"{r.total_tokens:,}",
+            f"${r.cost_usd:.6f}",
+            r.detail[:60],
+        )
+
+    console.print()
+    console.print(table)
+    console.print(
+        f"\n[bold]Pass@1:[/bold] {report.passed_count}/{report.total_count} "
+        f"([bold cyan]{report.pass_rate:.1f}%[/bold cyan]) | "
+        f"[bold]Avg Latency:[/bold] {report.avg_latency_seconds:.2f}s | "
+        f"[bold]Total Tokens:[/bold] {report.total_tokens:,} | "
+        f"[bold]Total Cost:[/bold] ${report.total_cost_usd:.6f}"
+    )
+
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[dim]Saved JSON report to {out}[/dim]")
 
 
 @app.command()
