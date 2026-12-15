@@ -17,6 +17,7 @@ Build `mini-pup`, a clean, strongly-typed mini Coding Agent in 21 daily iteratio
 - Python 3.11+, managed with `uv`.
 - Strict type annotations everywhere; validate external inputs with Pydantic v2.
 - Never hardcode or commit plaintext API keys.
+- **Framework-first (Don't reinvent the wheel)**: Before implementing any feature, ALWAYS inspect what `pydantic-ai`, `pydantic-ai-harness`, and `pydantic-ai-pax` already provide natively (e.g., `infer_model`, `agent.to_cli()`, `FallbackModel`, `compact`, MCP servers, `capabilities=[...]`, `Agent.instrument_all()`). Use or wrap official APIs directly instead of hand-rolling duplicate infrastructure. Only write custom code for genuine app-specific behavior (or explicitly scoped learning demos).
 - **Continuous refactoring (no legacy baggage)**: Refactor existing code as part of every daily iteration to keep a clean architecture and Single Source of Truth. Do NOT keep obsolete compatibility wrappers or duplicate constants from earlier days.
 
 ## Commands
