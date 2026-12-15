@@ -15,6 +15,13 @@ from rich.panel import Panel
 from rich.table import Table
 
 from agent_lab.agent import StreamTurnResult
+from agent_lab.compaction import (
+    DEFAULT_COMPACT_THRESHOLD,
+    CompactionOutcome,
+    ContextBudget,
+    compact_messages,
+    compute_context_budget,
+)
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.model_factory import ModelFactory, ResolvedModel
 from agent_lab.storage import SessionStore, SessionSummary, StoredSession, new_session_id
@@ -55,6 +62,30 @@ class ChatSession:
     turn_count: int = 0
     estimated_cost_usd: Decimal = field(default_factory=lambda: Decimal(0))
     has_unpriced_turns: bool = False
+    compact_threshold: float = DEFAULT_COMPACT_THRESHOLD
+    context_window_override: int | None = None
+
+    def context_budget(self) -> ContextBudget:
+        """Compute current context window utilization for this session."""
+        return compute_context_budget(
+            self.history,
+            model_id=self.resolved.spec.model_id,
+            threshold=self.compact_threshold,
+            context_window_override=self.context_window_override,
+        )
+
+    async def compact(self, *, focus: str | None = None, keep_recent: int = 2) -> CompactionOutcome:
+        """Compact older history messages using the active model and persist to SQLite."""
+        outcome = await compact_messages(
+            self.history,
+            model=self.resolved.model,
+            focus=focus,
+            keep_recent=keep_recent,
+        )
+        if outcome.summary:
+            self.history = list(outcome.messages)
+            self.save()
+        return outcome
 
     def record_turn(self, turn: StreamTurnResult, *, user_prompt: str = "") -> None:
         """Persist updated message history, accumulate metrics, and auto-save to SQLite."""
@@ -134,6 +165,8 @@ class ChatSession:
 SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/help", "Show available slash commands"),
     ("/model [spec]", "Show current model or hot-swap model without losing context"),
+    ("/context", "Show context window usage bar and auto-compaction threshold"),
+    ("/compact [focus]", "Summarize older turns to shrink context window usage"),
     ("/sessions [n]", "List recent persisted sessions from SQLite (config.db)"),
     ("/resume <id>", "Resume a saved session by full ID or unique prefix"),
     ("/clear", "Clear conversation history and start a new session ID"),
@@ -183,7 +216,34 @@ def _render_help(console: Console) -> None:
     console.print(table)
 
 
+def _render_context(session: ChatSession, console: Console) -> None:
+    budget = session.context_budget()
+    color = "red" if budget.should_compact else ("yellow" if budget.ratio >= 0.5 else "green")
+    table = Table(title="Context Window Monitor", header_style="bold cyan", show_header=False)
+    table.add_column("Metric", style="bold")
+    table.add_column("Value")
+    table.add_row("Model", f"[cyan]{session.resolved.spec.canonical}[/cyan]")
+    table.add_row("Messages", str(len(session.history)))
+    table.add_row("Usage", f"[{color}]{budget.format_bar()}[/{color}]")
+    table.add_row("Auto-Compact At", f"{budget.threshold:.0%}")
+    console.print(table)
+
+
+def _render_compaction_result(outcome: CompactionOutcome, console: Console, *, auto: bool = False) -> None:
+    if not outcome.summary:
+        console.print("[dim]History is already short; nothing to compact.[/dim]")
+        return
+    prefix = "Auto-compacted" if auto else "Compacted"
+    console.print(
+        f"[green]{prefix} history:[/green] "
+        f"{outcome.before_messages} → {outcome.after_messages} msgs | "
+        f"{outcome.before_tokens:,} → {outcome.after_tokens:,} tokens "
+        f"[dim](saved {outcome.saved_tokens:,})[/dim]"
+    )
+
+
 def _render_cost(session: ChatSession, console: Console) -> None:
+    budget = session.context_budget()
     table = Table(title="Session Usage & Cost", header_style="bold cyan", show_header=False)
     table.add_column("Metric", style="bold")
     table.add_column("Value")
@@ -191,6 +251,7 @@ def _render_cost(session: ChatSession, console: Console) -> None:
     table.add_row("Active Model", f"[cyan]{session.resolved.spec.canonical}[/cyan]")
     table.add_row("Turns", str(session.turn_count))
     table.add_row("History Messages", str(len(session.history)))
+    table.add_row("Context Window", budget.format_bar(width=16))
     table.add_row("Requests", str(session.usage.requests))
     table.add_row("Input Tokens", str(session.usage.input_tokens))
     table.add_row("Output Tokens", str(session.usage.output_tokens))
@@ -226,6 +287,16 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
 
     if cmd == "/cost":
         _render_cost(session, console)
+        return True
+
+    if cmd == "/context":
+        _render_context(session, console)
+        return True
+
+    if cmd == "/compact":
+        with console.status("[cyan]Compacting conversation history...[/cyan]"):
+            outcome = asyncio.run(session.compact(focus=arg or None))
+        _render_compaction_result(outcome, console, auto=False)
         return True
 
     if cmd == "/sessions":
@@ -314,7 +385,7 @@ def run_chat_repl(
             f"Model     : [bold cyan]{session.resolved.spec.canonical}[/bold cyan]\n"
             f"Workspace : [dim]{session.deps.workspace_root}[/dim]\n"
             f"Permission: [yellow]{session.deps.permission_mode}[/yellow]\n"
-            "Commands  : [dim]/help  /model <spec>  /sessions  /resume <id>  /clear  /cost  /exit[/dim]",
+            "Commands  : [dim]/help  /model  /context  /compact  /sessions  /resume  /clear  /cost  /exit[/dim]",
             title="🐶 mini-pup chat (REPL)",
             border_style="cyan",
         )
@@ -353,6 +424,7 @@ def run_chat_repl(
             continue
 
         session.record_turn(turn, user_prompt=text)
+        budget = session.context_budget()
         console.print()
         console.print(
             format_footer(
@@ -361,4 +433,14 @@ def run_chat_repl(
                 turn.usage,
                 turn.ttft_seconds,
             )
+            + f" [dim]| ctx={budget.ratio * 100:.1f}% ({budget.used_tokens:,}/{budget.context_window:,})[/dim]"
         )
+
+        if budget.should_compact:
+            console.print(
+                f"[yellow]Context reached {budget.ratio:.0%} (threshold {budget.threshold:.0%}); "
+                "running auto-compaction...[/yellow]"
+            )
+            with console.status("[cyan]Auto-compacting conversation history...[/cyan]"):
+                outcome = asyncio.run(session.compact())
+            _render_compaction_result(outcome, console, auto=True)
