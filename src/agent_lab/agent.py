@@ -27,6 +27,7 @@ from pydantic_ai.usage import RunUsage
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.rules import build_dynamic_instructions
 from agent_lab.skills import skills_toolset
+from agent_lab.subagents import subagent_toolset
 from agent_lab.tools import readonly_fs_toolset, shell_toolset, write_fs_toolset
 
 DEFAULT_INSTRUCTIONS = (
@@ -58,6 +59,7 @@ def create_agent(
         write_fs_toolset,
         shell_toolset,
         skills_toolset,
+        subagent_toolset,
         *extra_toolsets,
     ]
     agent: Agent[WorkspaceDeps, str] = Agent(
