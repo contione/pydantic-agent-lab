@@ -24,5 +24,10 @@ Build `mini-pup`, a clean, strongly-typed mini Coding Agent in 21 daily iteratio
 - `uv sync --extra dev` — install dependencies
 - `uv run mini-pup status` — show CLI status
 - `uv run mini-pup ask "..."` — run single-turn prompt (default: `deepseek-v4-flash`)
+- `uv run mini-pup classify "..."` — classify coding intent into typed `CodeIntent`
 - `uv run pytest -v` — run tests
 - `uv run ruff check .` — lint
+
+## Final Acceptance Benchmark (Mandatory)
+- **SWE-bench Lite Scoring**: For final release acceptance (Day 19 Eval & Day 21 v1.0.0 release), `mini-pup` MUST be benchmarked and scored against **SWE-bench Lite** (https://www.swebench.com/lite.html) using an automated AI Agent evaluation harness in isolated sandboxes/Docker containers.
+- Report the official **Resolved Rate (Pass@1 %)**, instance breakdown, average latency, and token/cost summary in the final release report (`docs/days/day-21.md` and eval artifacts).
