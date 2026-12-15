@@ -26,6 +26,7 @@ from agent_lab.compaction import (
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.model_factory import ModelFactory, ResolvedModel
 from agent_lab.rules import build_dynamic_instructions, discover_rules_files
+from agent_lab.skills import discover_skills
 from agent_lab.storage import SessionStore, SessionSummary, StoredSession, new_session_id
 
 StreamTurnRunner = Callable[
@@ -199,6 +200,7 @@ SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/context", "Show context window usage bar and auto-compaction threshold"),
     ("/compact [focus]", "Summarize older turns to shrink context window usage"),
     ("/system_prompt [add <text>|reset]", "Inspect or update dynamic system prompt & AGENTS.md rules"),
+    ("/skills", "List discovered SKILL.md skills available for on-demand loading"),
     ("/sessions [n]", "List recent persisted sessions from SQLite (config.db)"),
     ("/resume <id>", "Resume a saved session by full ID or unique prefix"),
     ("/clear", "Clear conversation history and start a new session ID"),
@@ -402,6 +404,21 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
                 border_style="cyan",
             )
         )
+        return True
+
+    if cmd == "/skills":
+        skills = discover_skills(session.deps.workspace_root)
+        if not skills:
+            console.print("[dim]No skills discovered.[/dim]")
+            return True
+        table = Table(title="Discovered Skills (SKILL.md)", header_style="bold cyan")
+        table.add_column("Name", style="bold")
+        table.add_column("Source")
+        table.add_column("Description")
+        for name in sorted(skills):
+            meta = skills[name]
+            table.add_row(meta.name, meta.source, meta.description)
+        console.print(table)
         return True
 
     if cmd == "/sessions":

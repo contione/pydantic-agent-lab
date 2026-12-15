@@ -24,6 +24,7 @@ from pydantic_ai.usage import RunUsage
 
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.rules import build_dynamic_instructions
+from agent_lab.skills import skills_toolset
 from agent_lab.tools import readonly_fs_toolset, shell_toolset, write_fs_toolset
 
 DEFAULT_INSTRUCTIONS = (
@@ -45,12 +46,12 @@ class StreamTurnResult:
 
 
 def create_agent(model: Model | str) -> Agent[WorkspaceDeps, str]:
-    """Create the main mini-pup Agent with WorkspaceDeps and FS + shell toolsets."""
+    """Create the main mini-pup Agent with WorkspaceDeps and core toolsets."""
     agent: Agent[WorkspaceDeps, str] = Agent(
         model=model,
         deps_type=WorkspaceDeps,
         instructions=DEFAULT_INSTRUCTIONS,
-        toolsets=[readonly_fs_toolset, write_fs_toolset, shell_toolset],
+        toolsets=[readonly_fs_toolset, write_fs_toolset, shell_toolset, skills_toolset],
     )
 
     @agent.instructions

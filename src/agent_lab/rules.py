@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from agent_lab.deps import WorkspaceDeps
+from agent_lab.skills import discover_skills, format_skills_index
 
 GLOBAL_RULES_PATH = Path.home() / ".mini_pup" / "AGENTS.md"
 RULE_FILENAMES: tuple[str, ...] = ("AGENTS.md",)
@@ -113,5 +114,9 @@ def build_dynamic_instructions(
 
     if deps.extra_instructions.strip():
         sections.append(f"## Session Custom Instructions\n{deps.extra_instructions.strip()}")
+
+    skills_index = format_skills_index(discover_skills(deps.workspace_root))
+    if skills_index:
+        sections.append(skills_index)
 
     return "\n\n".join(sections)
