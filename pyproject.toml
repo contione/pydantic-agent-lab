@@ -9,7 +9,8 @@ dependencies = [
     "rich>=13.9.0",
     "typer>=0.15.0",
     "python-dotenv>=1.0.1",
-    "opentelemetry-sdk>=1.46.1",
+    "opentelemetry-sdk>=1.39.0",
+    "pydantic-ai-pax>=0.81.0",
 ]
 
 [project.optional-dependencies]
@@ -21,6 +22,13 @@ dev = [
 
 [project.scripts]
 mini-pup = "agent_lab.cli:app"
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+
+[[tool.uv.index]]
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
 
 [build-system]
 requires = ["hatchling"]

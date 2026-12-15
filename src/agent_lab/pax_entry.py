@@ -1,0 +1,100 @@
+"""Official Pydantic AI Pax TUI integration and BYOA entrypoint for mini-pup.
+
+Supports both:
+1. Direct launch from ``mini-pup chat`` (default interactive TUI via ``pydantic_ai_pax.chat``).
+2. Official Pax BYOA CLI: ``uv run pax --agent agent_lab.pax_entry:build_agent`` (and ``--web``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from dotenv import load_dotenv
+from pydantic_ai import Agent
+from rich.console import Console
+
+from agent_lab.agent import create_agent
+from agent_lab.config import load_config
+from agent_lab.deps import ApprovalHandler, PermissionMode, WorkspaceDeps
+from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
+from agent_lab.model_factory import ModelFactory
+from agent_lab.plugins import PluginManager
+
+if TYPE_CHECKING:
+    from pydantic_ai.models import Model
+
+PAX_UI_PLUGINS: tuple[str, ...] = ("persistence", "diffs", "terminal_status")
+
+
+def build_pax_agent(
+    *,
+    model_spec: str | None = None,
+    base_url: str | None = None,
+    api_key_env: str | None = None,
+    workspace: Path | None = None,
+    permission: PermissionMode = "ask",
+    config_path: Path | None = None,
+    approval_handler: ApprovalHandler | None = None,
+    model_override: Model | str | None = None,
+) -> tuple[Agent[WorkspaceDeps, str], WorkspaceDeps]:
+    """Build the full mini-pup Agent + WorkspaceDeps tuple for Pax TUI."""
+    load_dotenv()
+    cfg = load_config(config_path=config_path)
+    resolved_model: Model | str
+    if model_override is not None:
+        resolved_model = model_override
+    else:
+        resolved = ModelFactory(cfg).create(
+            model_spec,
+            base_url=base_url,
+            api_key_env=api_key_env,
+        )
+        resolved_model = resolved.model
+
+    workspace_root = (workspace or Path.cwd()).resolve()
+    deps = WorkspaceDeps(
+        workspace_root=workspace_root,
+        permission_mode=permission,
+        config=cfg,
+        approval_handler=approval_handler,
+    )
+    plugin_caps = PluginManager(workspace_root).active_capabilities()
+    mcp_toolsets = build_mcp_toolsets(load_mcp_config(workspace_root))
+    agent = create_agent(
+        model=resolved_model,
+        extra_capabilities=plugin_caps,
+        extra_toolsets=mcp_toolsets,
+    )
+    return agent, deps
+
+
+def build_agent() -> tuple[Agent[WorkspaceDeps, str], WorkspaceDeps]:
+    """Zero-argument factory for ``pax --agent agent_lab.pax_entry:build_agent``."""
+    return build_pax_agent()
+
+
+def launch_pax_tui(
+    agent: Agent[WorkspaceDeps, str],
+    *,
+    deps: WorkspaceDeps,
+    resume: str | None = None,
+    console: Console | None = None,
+) -> None:
+    """Launch the official Pydantic AI Pax streaming terminal UI for mini-pup."""
+    from pydantic_ai_pax import DEFAULT_PLUGINS
+    from pydantic_ai_pax import chat as pax_chat
+
+    asyncio.run(
+        pax_chat(
+            agent,
+            deps=deps,
+            builtin_plugins=DEFAULT_PLUGINS,
+            load_plugins=True,
+            only_plugins=PAX_UI_PLUGINS,
+            resume=resume,
+            console=console,
+            agent_folder=deps.workspace_root,
+        )
+    )

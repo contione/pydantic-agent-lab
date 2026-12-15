@@ -46,9 +46,14 @@ uv run mini-pup models
 uv run mini-pup ask "列出当前仓库的目录结构"
 uv run mini-pup ask "修复 auth.py 中的 bug" --worktree --trace
 
-# 多轮交互式 REPL（支持 /help /model /clear /cost /usage /context /compact /sessions /resume /skills /mcp /plugins /system_prompt /exit）
+# 多轮交互式 TUI（默认自动拉起官方 Pydantic AI Pax / Code Puppy 同款终端 UI，带 `/` 命令补全、底部状态栏与流式 Markdown）
 uv run mini-pup chat
 uv run mini-pup chat --resume
+uv run mini-pup chat --ui classic   # 如需回退到轻量经典 REPL
+
+# 或直接通过官方 Pax CLI 挂载 mini-pup Agent（支持 Pax 终端 UI 与官方 --web 网页端）
+uv run pax --agent agent_lab.pax_entry:build_agent
+uv run pax --agent agent_lab.pax_entry:build_agent --web
 
 # 启动本地 Starlette + SSE Web UI
 uv run mini-pup web --host 127.0.0.1 --port 8000
