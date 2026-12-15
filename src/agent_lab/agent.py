@@ -10,6 +10,7 @@ from pydantic_ai import (
     Agent,
     AgentRunResultEvent,
     FunctionToolCallEvent,
+    FunctionToolResultEvent,
     ModelMessage,
     PartDeltaEvent,
     PartStartEvent,
@@ -22,7 +23,7 @@ from pydantic_ai.run import AgentRunResult
 from pydantic_ai.usage import RunUsage
 
 from agent_lab.deps import WorkspaceDeps
-from agent_lab.tools import readonly_fs_toolset
+from agent_lab.tools import readonly_fs_toolset, write_fs_toolset
 
 DEFAULT_INSTRUCTIONS = (
     "You are mini-pup, a concise and helpful AI coding assistant built with pydantic-ai. "
@@ -43,12 +44,12 @@ class StreamTurnResult:
 
 
 def create_agent(model: Model | str) -> Agent[WorkspaceDeps, str]:
-    """Create the main mini-pup Agent with WorkspaceDeps and read-only FS toolset."""
+    """Create the main mini-pup Agent with WorkspaceDeps and read/write FS toolsets."""
     agent: Agent[WorkspaceDeps, str] = Agent(
         model=model,
         deps_type=WorkspaceDeps,
         instructions=DEFAULT_INSTRUCTIONS,
-        toolsets=[readonly_fs_toolset],
+        toolsets=[readonly_fs_toolset, write_fs_toolset],
     )
 
     @agent.instructions
@@ -82,6 +83,7 @@ async def ask_stream(
     message_history: Sequence[ModelMessage] | None = None,
     on_delta: Callable[[str], None] | None = None,
     on_tool_call: Callable[[str, str], None] | None = None,
+    on_tool_result: Callable[[str, str], None] | None = None,
 ) -> StreamTurnResult:
     """Run a multi-step streamed turn via `agent.run_stream_events()`.
 
@@ -118,6 +120,9 @@ async def ask_stream(
             elif isinstance(event, FunctionToolCallEvent):
                 if on_tool_call is not None:
                     on_tool_call(event.part.tool_name, event.part.args_as_json_str())
+            elif isinstance(event, FunctionToolResultEvent):
+                if on_tool_result is not None:
+                    on_tool_result(event.part.tool_name, str(event.part.content))
             elif isinstance(event, AgentRunResultEvent):
                 final_result = event.result
 

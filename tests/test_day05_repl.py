@@ -141,7 +141,7 @@ def test_run_chat_repl_loop_with_injected_inputs(tmp_path: Path) -> None:
     session = ChatSession(
         resolved=ResolvedModel(
             spec=ModelSpec(provider="deepseek", model_id="deepseek-v4-flash"),
-            model=TestModel(custom_output_text="Hello from REPL!"),
+            model=TestModel(call_tools=[], custom_output_text="Hello from REPL!"),
         ),
         deps=deps,
         factory=ModelFactory(cfg),
@@ -181,7 +181,7 @@ def test_run_chat_repl_loop_with_injected_inputs(tmp_path: Path) -> None:
 def test_cli_chat_command_exits_cleanly_on_slash_exit(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_resolved = ResolvedModel(
         spec=ModelSpec(provider="deepseek", model_id="deepseek-v4-flash"),
-        model=TestModel(custom_output_text="Chat CLI ok"),
+        model=TestModel(call_tools=[], custom_output_text="Chat CLI ok"),
     )
     monkeypatch.setattr(cli, "resolve_model", lambda **_: fake_resolved)
 

@@ -184,7 +184,7 @@ def test_cli_ask_passes_selected_provider_model(monkeypatch: pytest.MonkeyPatch)
         captured["model_spec"] = kwargs.get("model_spec")  # type: ignore[assignment]
         return ResolvedModel(
             spec=ModelSpec(provider="anthropic", model_id="claude-sonnet-4-5"),
-            model=TestModel(custom_output_text="Claude mock reply"),
+            model=TestModel(call_tools=[], custom_output_text="Claude mock reply"),
         )
 
     monkeypatch.setattr(cli, "resolve_model", fake_resolve)
