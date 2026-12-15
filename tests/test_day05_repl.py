@@ -178,14 +178,18 @@ def test_run_chat_repl_loop_with_injected_inputs(tmp_path: Path) -> None:
     assert "Bye! Session ended." in out
 
 
-def test_cli_chat_command_exits_cleanly_on_slash_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_chat_command_exits_cleanly_on_slash_exit(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
     fake_resolved = ResolvedModel(
         spec=ModelSpec(provider="deepseek", model_id="deepseek-v4-flash"),
         model=TestModel(call_tools=[], custom_output_text="Chat CLI ok"),
     )
     monkeypatch.setattr(cli, "resolve_model", lambda **_: fake_resolved)
 
-    result = runner.invoke(cli.app, ["chat"], input="hello\n/cost\n/exit\n")
+    db_file = tmp_path / "test_config.db"
+    result = runner.invoke(cli.app, ["chat", "--db", str(db_file)], input="hello\n/cost\n/exit\n")
     assert result.exit_code == 0
     assert "Chat CLI ok" in result.stdout
     assert "Session Usage & Cost" in result.stdout

@@ -1,4 +1,4 @@
-"""Day 5: Interactive REPL session state and slash-command router."""
+"""Interactive REPL session state, SQLite auto-save, and slash-command router."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from rich.table import Table
 from agent_lab.agent import StreamTurnResult
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.model_factory import ModelFactory, ResolvedModel
+from agent_lab.storage import SessionStore, SessionSummary, StoredSession, new_session_id
 
 StreamTurnRunner = Callable[
     [str, ResolvedModel, WorkspaceDeps, list[ModelMessage]],
@@ -46,14 +47,19 @@ class ChatSession:
     resolved: ResolvedModel
     deps: WorkspaceDeps
     factory: ModelFactory
+    session_id: str = field(default_factory=new_session_id)
+    title: str = ""
+    store: SessionStore | None = None
     history: list[ModelMessage] = field(default_factory=list)
     usage: RunUsage = field(default_factory=RunUsage)
     turn_count: int = 0
     estimated_cost_usd: Decimal = field(default_factory=lambda: Decimal(0))
     has_unpriced_turns: bool = False
 
-    def record_turn(self, turn: StreamTurnResult) -> None:
-        """Persist updated message history and accumulate token/cost metrics."""
+    def record_turn(self, turn: StreamTurnResult, *, user_prompt: str = "") -> None:
+        """Persist updated message history, accumulate metrics, and auto-save to SQLite."""
+        if not self.title and user_prompt.strip():
+            self.title = user_prompt.strip().splitlines()[0][:80]
         self.history = list(turn.messages)
         self.usage.incr(turn.usage)
         self.turn_count += 1
@@ -66,25 +72,106 @@ class ChatSession:
             self.has_unpriced_turns = True
         else:
             self.estimated_cost_usd += cost
+        self.save()
+
+    def save(self) -> None:
+        """Persist the current session snapshot when a `SessionStore` is attached."""
+        if self.store is None:
+            return
+        self.store.save_session(
+            session_id=self.session_id,
+            title=self.title or "(untitled)",
+            model_spec=self.resolved.spec.canonical,
+            workspace_root=self.deps.workspace_root,
+            messages=self.history,
+            turn_count=self.turn_count,
+            usage=self.usage,
+            estimated_cost_usd=self.estimated_cost_usd,
+        )
+
+    def load_stored(self, stored: StoredSession) -> str | None:
+        """Restore session state from a persisted `StoredSession`.
+
+        Returns a warning note if the stored model could not be re-activated.
+        """
+        self.session_id = stored.id
+        self.title = stored.title
+        self.history = list(stored.messages)
+        self.turn_count = stored.turn_count
+        self.usage = RunUsage(
+            requests=stored.usage.requests,
+            input_tokens=stored.usage.input_tokens,
+            output_tokens=stored.usage.output_tokens,
+        )
+        self.estimated_cost_usd = stored.estimated_cost_usd
+        self.has_unpriced_turns = False
+
+        if stored.model_spec != self.resolved.spec.canonical:
+            try:
+                self.resolved = self.factory.create(stored.model_spec)
+            except ValueError as exc:
+                return (
+                    f"Kept current model '{self.resolved.spec.canonical}' "
+                    f"(stored model '{stored.model_spec}' unavailable: {exc})"
+                )
+        return None
 
     def switch_model(self, model_spec: str) -> ResolvedModel:
         """Hot-swap the active model while preserving conversation history."""
         new_resolved = self.factory.create(model_spec=model_spec)
         self.resolved = new_resolved
+        if self.history:
+            self.save()
         return new_resolved
 
     def clear_history(self) -> None:
-        """Clear message history to start a fresh topic without losing session totals."""
+        """Clear message history and start a fresh session ID without overwriting old sessions."""
         self.history.clear()
+        self.session_id = new_session_id()
+        self.title = ""
 
 
 SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/help", "Show available slash commands"),
     ("/model [spec]", "Show current model or hot-swap model without losing context"),
-    ("/clear", "Clear conversation history (start a fresh topic)"),
+    ("/sessions [n]", "List recent persisted sessions from SQLite (config.db)"),
+    ("/resume <id>", "Resume a saved session by full ID or unique prefix"),
+    ("/clear", "Clear conversation history and start a new session ID"),
     ("/cost", "Show session turns, token usage, and estimated USD cost"),
     ("/exit", "Exit the interactive chat session (alias: /quit)"),
 )
+
+
+def render_sessions_table(
+    sessions: list[SessionSummary],
+    console: Console,
+    *,
+    active_session_id: str | None = None,
+) -> None:
+    """Render persisted sessions as a Rich Table."""
+    if not sessions:
+        console.print("[dim]No saved sessions found yet.[/dim]")
+        return
+
+    table = Table(title="Saved Sessions (config.db)", header_style="bold cyan")
+    table.add_column("ID", style="bold")
+    table.add_column("Title")
+    table.add_column("Model")
+    table.add_column("Turns", justify="right")
+    table.add_column("Tokens", justify="right")
+    table.add_column("Updated (UTC)")
+
+    for item in sessions:
+        marker = " *" if active_session_id and item.id == active_session_id else ""
+        table.add_row(
+            f"{item.id}{marker}",
+            item.title,
+            item.model_spec,
+            str(item.turn_count),
+            str(item.total_tokens),
+            item.updated_at,
+        )
+    console.print(table)
 
 
 def _render_help(console: Console) -> None:
@@ -100,6 +187,7 @@ def _render_cost(session: ChatSession, console: Console) -> None:
     table = Table(title="Session Usage & Cost", header_style="bold cyan", show_header=False)
     table.add_column("Metric", style="bold")
     table.add_column("Value")
+    table.add_row("Session ID", f"[cyan]{session.session_id}[/cyan]")
     table.add_row("Active Model", f"[cyan]{session.resolved.spec.canonical}[/cyan]")
     table.add_row("Turns", str(session.turn_count))
     table.add_row("History Messages", str(len(session.history)))
@@ -130,11 +218,56 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
 
     if cmd == "/clear":
         session.clear_history()
-        console.print("[green]Conversation history cleared.[/green]")
+        console.print(
+            f"[green]Conversation history cleared.[/green] "
+            f"[dim]New session ID: {session.session_id}[/dim]"
+        )
         return True
 
     if cmd == "/cost":
         _render_cost(session, console)
+        return True
+
+    if cmd == "/sessions":
+        if session.store is None:
+            console.print("[yellow]Session persistence is disabled for this session.[/yellow]")
+            return True
+        limit = 20
+        if arg:
+            try:
+                limit = int(arg)
+            except ValueError:
+                console.print(f"[bold red]Invalid limit:[/bold red] '{arg}' is not an integer.")
+                return True
+        render_sessions_table(
+            session.store.list_sessions(limit=limit),
+            console,
+            active_session_id=session.session_id,
+        )
+        return True
+
+    if cmd == "/resume":
+        if session.store is None:
+            console.print("[yellow]Session persistence is disabled for this session.[/yellow]")
+            return True
+        if not arg:
+            console.print("[yellow]Usage: /resume <session_id> (see /sessions)[/yellow]")
+            return True
+        try:
+            stored = session.store.load_session(arg)
+        except ValueError as exc:
+            console.print(f"[bold red]Resume failed:[/bold red] {exc}")
+            return True
+        if stored is None:
+            console.print(f"[bold red]Session not found:[/bold red] '{arg}'")
+            return True
+        warn = session.load_stored(stored)
+        console.print(
+            f"[green]Resumed session[/green] [cyan]{stored.id}[/cyan] "
+            f"({stored.turn_count} turns, {len(stored.messages)} messages): {stored.title}"
+        )
+        if warn:
+            console.print(f"[yellow]Note:[/yellow] {warn}")
         return True
 
     if cmd == "/model":
@@ -170,12 +303,18 @@ def run_chat_repl(
     input_fn: Callable[[str], str] | None = None,
 ) -> None:
     """Run the interactive multi-turn chat REPL loop."""
+    resumed_note = (
+        f" [green](resumed: {session.turn_count} turns, {len(session.history)} messages)[/green]"
+        if session.history
+        else ""
+    )
     console.print(
         Panel.fit(
+            f"Session   : [bold cyan]{session.session_id}[/bold cyan]{resumed_note}\n"
             f"Model     : [bold cyan]{session.resolved.spec.canonical}[/bold cyan]\n"
             f"Workspace : [dim]{session.deps.workspace_root}[/dim]\n"
             f"Permission: [yellow]{session.deps.permission_mode}[/yellow]\n"
-            "Commands  : [dim]/help  /model <spec>  /clear  /cost  /exit[/dim]",
+            "Commands  : [dim]/help  /model <spec>  /sessions  /resume <id>  /clear  /cost  /exit[/dim]",
             title="🐶 mini-pup chat (REPL)",
             border_style="cyan",
         )
@@ -213,7 +352,7 @@ def run_chat_repl(
             console.print(f"\n[bold red]Error:[/bold red] {exc}")
             continue
 
-        session.record_turn(turn)
+        session.record_turn(turn, user_prompt=text)
         console.print()
         console.print(
             format_footer(
