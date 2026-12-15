@@ -80,3 +80,31 @@ def test_cli_ask_handles_keyboard_interrupt_gracefully(
     result = runner.invoke(cli.app, ["ask", "interrupt me"])
     assert result.exit_code == 130
     assert "Interrupted by user." in result.stdout
+
+
+def test_markdown_block_splitter_emits_each_block_exactly_once() -> None:
+    sample = (
+        "# 冒泡排序 C# 实现\n\n"
+        "```csharp\n"
+        "using System;\n"
+        "class Program {\n"
+        "    static void Main() {}\n"
+        "}\n"
+        "```\n\n"
+        "时间复杂度为 O(n^2)。"
+    )
+    splitter = cli._MarkdownBlockSplitter()
+    emitted: list[str] = []
+    # Feed small chunks to simulate streaming tokens
+    for i in range(0, len(sample), 7):
+        emitted.extend(splitter.feed(sample[i : i + 7]))
+    if tail := splitter.flush():
+        emitted.append(tail)
+
+    assert len(emitted) == 3
+    assert emitted[0] == "# 冒泡排序 C# 实现"
+    assert emitted[1].startswith("```csharp") and emitted[1].endswith("```")
+    assert emitted[2] == "时间复杂度为 O(n^2)。"
+    combined = "\n".join(emitted)
+    assert combined.count("冒泡排序 C# 实现") == 1
+    assert combined.count("using System;") == 1

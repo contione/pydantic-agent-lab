@@ -11,8 +11,7 @@ import typer
 from dotenv import load_dotenv
 from pydantic_ai.usage import RunUsage
 from rich.console import Console, ConsoleOptions, RenderResult
-from rich.live import Live
-from rich.markdown import CodeBlock, Markdown
+from rich.markdown import CodeBlock, Heading, Markdown
 from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.table import Table
@@ -71,7 +70,7 @@ def _format_usage_footer(
 
 
 class _CleanCodeBlock(CodeBlock):
-    """CodeBlock without full-width background fill (prevents Windows/IDE wrap glitches)."""
+    """CodeBlock without full-width background fill (clean syntax highlight & copy-paste)."""
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         code = str(self.text).rstrip()
@@ -87,40 +86,90 @@ class _CleanCodeBlock(CodeBlock):
         yield Text("```", style="dim")
 
 
-class _CleanMarkdown(Markdown):
-    """Markdown renderer using `_CleanCodeBlock` for clean streaming and copy-paste."""
+class _LeftHeading(Heading):
+    """Left-aligned Markdown heading (avoids Rich's centered H1)."""
 
-    elements: ClassVar[dict[str, type]] = {**Markdown.elements, "fence": _CleanCodeBlock}
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        level = int(self.tag[1:])
+        yield Text(f"{'#' * level} {self.text.plain}", style="bold cyan")
+
+
+class _CleanMarkdown(Markdown):
+    """Markdown renderer with left-aligned headings and copy-friendly code blocks."""
+
+    elements: ClassVar[dict[str, type]] = {
+        **Markdown.elements,
+        "fence": _CleanCodeBlock,
+        "heading_open": _LeftHeading,
+    }
+
+
+class _MarkdownBlockSplitter:
+    """Incrementally splits streamed Markdown into completed blocks for zero-duplication rendering."""
+
+    def __init__(self) -> None:
+        self._line_buf: str = ""
+        self._block_lines: list[str] = []
+        self._fence_char: str | None = None
+
+    def feed(self, chunk: str) -> list[str]:
+        """Consume a delta chunk and return any newly completed Markdown blocks."""
+        self._line_buf += chunk
+        completed: list[str] = []
+
+        while "\n" in self._line_buf:
+            line, self._line_buf = self._line_buf.split("\n", 1)
+            stripped = line.lstrip()
+            self._block_lines.append(line)
+
+            if self._fence_char is None:
+                if stripped.startswith(("```", "~~~")):
+                    self._fence_char = stripped[:3]
+                elif stripped == "" and any(item.strip() for item in self._block_lines):
+                    completed.append("\n".join(self._block_lines).strip())
+                    self._block_lines.clear()
+            elif stripped.startswith(self._fence_char):
+                self._fence_char = None
+                completed.append("\n".join(self._block_lines).strip())
+                self._block_lines.clear()
+
+        return completed
+
+    def flush(self) -> str | None:
+        """Return any remaining unemitted Markdown content."""
+        if self._line_buf:
+            self._block_lines.append(self._line_buf)
+            self._line_buf = ""
+        remaining = "\n".join(self._block_lines).strip()
+        self._block_lines.clear()
+        return remaining or None
 
 
 def _render_markdown(text: str) -> Markdown:
-    """Render Markdown with syntax highlighting and terminal-safe code blocks."""
+    """Render Markdown with syntax highlighting and terminal-safe blocks."""
     return _CleanMarkdown(text)
 
 
 async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurnResult:
-    """Stream Markdown live after first token, then print the final Markdown cleanly once."""
+    """Stream Markdown block-by-block with a single-line status indicator (zero redraw duplication)."""
     status = console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
     status.start()
-    buffer = ""
-    live: Live | None = None
+    splitter = _MarkdownBlockSplitter()
+    emitted_any = False
+
+    def _emit_block(block: str) -> None:
+        nonlocal emitted_any
+        status.stop()
+        if not emitted_any:
+            console.print()
+            emitted_any = True
+        console.print(_render_markdown(block))
+        status.update(f"[cyan]Streaming with {resolved.spec.canonical}...[/cyan]")
+        status.start()
 
     def _on_delta(chunk: str) -> None:
-        nonlocal buffer, live
-        buffer += chunk
-        if live is None:
-            status.stop()
-            console.print()
-            live = Live(
-                _render_markdown(buffer),
-                console=console,
-                refresh_per_second=12,
-                vertical_overflow="ellipsis",
-                transient=True,
-            )
-            live.start()
-        else:
-            live.update(_render_markdown(buffer))
+        for block in splitter.feed(chunk):
+            _emit_block(block)
 
     try:
         turn = await ask_stream(
@@ -129,19 +178,23 @@ async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurn
             on_delta=_on_delta,
         )
     except (KeyboardInterrupt, asyncio.CancelledError):
-        if live is not None:
-            live.stop()
-            live = None
-        if buffer:
-            console.print(_render_markdown(buffer))
+        status.stop()
+        if remaining := splitter.flush():
+            if not emitted_any:
+                console.print()
+            console.print(_render_markdown(remaining))
         raise
     finally:
         status.stop()
-        if live is not None:
-            live.stop()
 
-    if turn.output:
+    if remaining := splitter.flush():
+        if not emitted_any:
+            console.print()
+        console.print(_render_markdown(remaining))
+    elif not emitted_any and turn.output:
+        console.print()
         console.print(_render_markdown(turn.output))
+
     return turn
 
 
