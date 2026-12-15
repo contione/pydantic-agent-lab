@@ -240,8 +240,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 9 — SQLite Session Persistence (config.db) & /resume[/bold green]\n"
-            "Next : [yellow]Day 10 — Context Window Monitor & Auto Compaction[/yellow]\n"
+            "Stage: [bold green]Day 10 — Context Window Monitor & Auto Compaction[/bold green]\n"
+            "Next : [yellow]Day 11 — Cost Breakdown & FallbackModel Degradation Chain[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
