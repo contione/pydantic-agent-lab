@@ -5,17 +5,15 @@ from __future__ import annotations
 import asyncio
 import time
 from pathlib import Path
-from typing import Annotated, ClassVar
+from typing import Annotated
 
 import typer
 from dotenv import load_dotenv
 from pydantic_ai.usage import RunUsage
-from rich.console import Console, ConsoleOptions, RenderResult
-from rich.markdown import CodeBlock, Heading, Markdown
+from rich.console import Console
+from rich.markdown import Markdown
 from rich.panel import Panel
-from rich.syntax import Syntax
 from rich.table import Table
-from rich.text import Text
 
 from agent_lab import __version__
 from agent_lab.agent import StreamTurnResult, ask_once, ask_stream
@@ -69,41 +67,6 @@ def _format_usage_footer(
     return f"[dim]{' | '.join(parts)}[/dim]"
 
 
-class _CleanCodeBlock(CodeBlock):
-    """CodeBlock without full-width background fill (clean syntax highlight & copy-paste)."""
-
-    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
-        code = str(self.text).rstrip()
-        if self.lexer_name:
-            yield Text(f"```{self.lexer_name}", style="dim")
-        yield Syntax(
-            code,
-            self.lexer_name or "text",
-            theme=self.theme,
-            background_color="default",
-            word_wrap=True,
-        )
-        yield Text("```", style="dim")
-
-
-class _LeftHeading(Heading):
-    """Left-aligned Markdown heading (avoids Rich's centered H1)."""
-
-    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
-        level = int(self.tag[1:])
-        yield Text(f"{'#' * level} {self.text.plain}", style="bold cyan")
-
-
-class _CleanMarkdown(Markdown):
-    """Markdown renderer with left-aligned headings and copy-friendly code blocks."""
-
-    elements: ClassVar[dict[str, type]] = {
-        **Markdown.elements,
-        "fence": _CleanCodeBlock,
-        "heading_open": _LeftHeading,
-    }
-
-
 class _MarkdownBlockSplitter:
     """Incrementally splits streamed Markdown into completed blocks for zero-duplication rendering."""
 
@@ -146,8 +109,8 @@ class _MarkdownBlockSplitter:
 
 
 def _render_markdown(text: str) -> Markdown:
-    """Render Markdown with syntax highlighting and terminal-safe blocks."""
-    return _CleanMarkdown(text)
+    """Render Markdown with Rich's native Markdown renderer."""
+    return Markdown(text)
 
 
 async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurnResult:
