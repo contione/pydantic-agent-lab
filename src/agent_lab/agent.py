@@ -1,4 +1,4 @@
-"""Core pydantic-ai Agent factory and multi-step streaming/sync execution helpers."""
+"""Core pydantic-ai Agent factory composed via native `AbstractCapability` modules."""
 
 from __future__ import annotations
 
@@ -15,20 +15,17 @@ from pydantic_ai import (
     ModelMessage,
     PartDeltaEvent,
     PartStartEvent,
-    RunContext,
     TextPart,
     TextPartDelta,
 )
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model
 from pydantic_ai.run import AgentRunResult
 from pydantic_ai.toolsets import AbstractToolset
 from pydantic_ai.usage import RunUsage
 
+from agent_lab.capabilities import default_capabilities
 from agent_lab.deps import WorkspaceDeps
-from agent_lab.rules import build_dynamic_instructions
-from agent_lab.skills import skills_toolset
-from agent_lab.subagents import subagent_toolset
-from agent_lab.tools import readonly_fs_toolset, shell_toolset, write_fs_toolset
 
 DEFAULT_INSTRUCTIONS = (
     "You are mini-pup, a concise and helpful AI coding assistant built with pydantic-ai. "
@@ -51,29 +48,20 @@ class StreamTurnResult:
 def create_agent(
     model: Model | str,
     *,
+    capabilities: Sequence[AbstractCapability[WorkspaceDeps]] | None = None,
+    extra_capabilities: Sequence[AbstractCapability[WorkspaceDeps]] = (),
     extra_toolsets: Sequence[AbstractToolset[Any]] = (),
 ) -> Agent[WorkspaceDeps, str]:
-    """Create the main mini-pup Agent with WorkspaceDeps, core toolsets, and optional MCP toolsets."""
-    all_toolsets: list[AbstractToolset[Any]] = [
-        readonly_fs_toolset,
-        write_fs_toolset,
-        shell_toolset,
-        skills_toolset,
-        subagent_toolset,
-        *extra_toolsets,
-    ]
-    agent: Agent[WorkspaceDeps, str] = Agent(
+    """Create the main mini-pup Agent composed from `AbstractCapability` modules."""
+    base_caps = list(default_capabilities() if capabilities is None else capabilities)
+    base_caps.extend(extra_capabilities)
+    return Agent(
         model=model,
         deps_type=WorkspaceDeps,
         instructions=DEFAULT_INSTRUCTIONS,
-        toolsets=all_toolsets,
+        capabilities=base_caps,
+        toolsets=list(extra_toolsets),
     )
-
-    @agent.instructions
-    def workspace_context(ctx: RunContext[WorkspaceDeps]) -> str:
-        return build_dynamic_instructions(ctx.deps)
-
-    return agent
 
 
 def ask_once(
@@ -82,10 +70,15 @@ def ask_once(
     model: Model | str,
     deps: WorkspaceDeps | None = None,
     message_history: Sequence[ModelMessage] | None = None,
+    extra_capabilities: Sequence[AbstractCapability[WorkspaceDeps]] = (),
     extra_toolsets: Sequence[AbstractToolset[Any]] = (),
 ) -> AgentRunResult[str]:
     """Run a single synchronous turn and return the full AgentRunResult."""
-    agent = create_agent(model, extra_toolsets=extra_toolsets)
+    agent = create_agent(
+        model,
+        extra_capabilities=extra_capabilities,
+        extra_toolsets=extra_toolsets,
+    )
     return agent.run_sync(
         prompt,
         deps=deps or WorkspaceDeps(),
@@ -99,17 +92,18 @@ async def ask_stream(
     model: Model | str,
     deps: WorkspaceDeps | None = None,
     message_history: Sequence[ModelMessage] | None = None,
+    extra_capabilities: Sequence[AbstractCapability[WorkspaceDeps]] = (),
     extra_toolsets: Sequence[AbstractToolset[Any]] = (),
     on_delta: Callable[[str], None] | None = None,
     on_tool_call: Callable[[str, str], None] | None = None,
     on_tool_result: Callable[[str, str], None] | None = None,
 ) -> StreamTurnResult:
-    """Run a multi-step streamed turn via `agent.run_stream_events()`.
-
-    Unlike `agent.run_stream()`, `run_stream_events()` cleanly handles models that emit
-    intermediate text alongside tool calls across multiple agent steps.
-    """
-    agent = create_agent(model, extra_toolsets=extra_toolsets)
+    """Run a multi-step streamed turn via `agent.run_stream_events()`."""
+    agent = create_agent(
+        model,
+        extra_capabilities=extra_capabilities,
+        extra_toolsets=extra_toolsets,
+    )
     active_deps = deps or WorkspaceDeps()
     start = time.perf_counter()
     ttft: float | None = None

@@ -248,8 +248,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 15 — Parallel Research Subagents[/bold green]\n"
-            "Next : [yellow]Day 16 — Capability Refactor & Harness/Pax Architecture Notes[/yellow]\n"
+            "Stage: [bold green]Day 16 — Capability Refactor & Harness/Pax Architecture (Phase 3 Complete)[/bold green]\n"
+            "Next : [yellow]Day 17 — Dynamic Plugin Architecture[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
