@@ -2,19 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from pathlib import Path
 from typing import Annotated
 
 import typer
 from dotenv import load_dotenv
+from pydantic_ai.usage import RunUsage
 from rich.console import Console
+from rich.live import Live
 from rich.markdown import Markdown
 from rich.panel import Panel
+from rich.spinner import Spinner
 from rich.table import Table
 
 from agent_lab import __version__
-from agent_lab.agent import ask_once
+from agent_lab.agent import StreamTurnResult, ask_once, ask_stream
 from agent_lab.config import has_secret, load_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
 
@@ -43,14 +47,53 @@ def resolve_model(
     )
 
 
+def _format_usage_footer(
+    *,
+    model_name: str,
+    elapsed: float,
+    usage: RunUsage,
+    ttft: float | None = None,
+) -> str:
+    """Format dimmed run metrics footer line."""
+    parts = [f"model={model_name}", f"time={elapsed:.2f}s"]
+    if ttft is not None:
+        parts.append(f"ttft={ttft:.2f}s")
+    parts.extend(
+        [
+            f"requests={usage.requests}",
+            f"in={usage.input_tokens}",
+            f"out={usage.output_tokens}",
+            f"total={usage.total_tokens}",
+        ]
+    )
+    return f"[dim]{' | '.join(parts)}[/dim]"
+
+
+async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurnResult:
+    """Stream the response with a thinking spinner that transitions into live Markdown."""
+    spinner = Spinner("dots", text=f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
+    console.print()
+    with Live(
+        spinner,
+        console=console,
+        refresh_per_second=12,
+        vertical_overflow="visible",
+    ) as live:
+        return await ask_stream(
+            prompt,
+            model=resolved.model,
+            on_text=lambda text: live.update(Markdown(text)),
+        )
+
+
 @app.command()
 def status() -> None:
     """Show current build status and next learning milestone."""
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 2 — Multi-provider Model Factory & Secrets[/bold green]\n"
-            "Next : [yellow]Day 3 — Streaming Output & Rich Rendering[/yellow]\n"
+            "Stage: [bold green]Day 3 — Streaming Output & Rich Rendering[/bold green]\n"
+            "Next : [yellow]Day 4 — Structured Output & RunContext (Deps)[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
@@ -151,8 +194,12 @@ def ask(
         Path | None,
         typer.Option("--config", "-c", help="Optional path to a TOML config file."),
     ] = None,
+    stream: Annotated[
+        bool,
+        typer.Option("--stream/--no-stream", help="Enable or disable real-time streaming output."),
+    ] = True,
 ) -> None:
-    """Send a single prompt and display the response plus token usage."""
+    """Send a single prompt and render the response with token usage and latency."""
     load_dotenv()
     try:
         resolved = resolve_model(
@@ -165,19 +212,36 @@ def ask(
         console.print(f"[bold red]Config Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from None
 
-    start = time.perf_counter()
-    with console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]"):
-        result = ask_once(prompt, model=resolved.model)
-    elapsed = time.perf_counter() - start
-
-    console.print()
-    console.print(Markdown(result.output))
-    usage = result.usage
-    console.print()
-    console.print(
-        f"[dim]model={resolved.spec.canonical} | time={elapsed:.2f}s | requests={usage.requests} | "
-        f"in={usage.input_tokens} | out={usage.output_tokens} | total={usage.total_tokens}[/dim]"
-    )
+    try:
+        if stream:
+            turn = asyncio.run(_run_streaming_ask(prompt, resolved))
+            console.print()
+            console.print(
+                _format_usage_footer(
+                    model_name=resolved.spec.canonical,
+                    elapsed=turn.elapsed_seconds,
+                    ttft=turn.ttft_seconds,
+                    usage=turn.usage,
+                )
+            )
+        else:
+            start = time.perf_counter()
+            with console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]"):
+                result = ask_once(prompt, model=resolved.model)
+            elapsed = time.perf_counter() - start
+            console.print()
+            console.print(Markdown(result.output))
+            console.print()
+            console.print(
+                _format_usage_footer(
+                    model_name=resolved.spec.canonical,
+                    elapsed=elapsed,
+                    usage=result.usage,
+                )
+            )
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        console.print("\n[yellow]Interrupted by user.[/yellow]")
+        raise typer.Exit(code=130) from None
 
 
 if __name__ == "__main__":
