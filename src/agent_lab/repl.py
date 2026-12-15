@@ -47,6 +47,21 @@ def estimate_turn_cost_usd(
     return Decimal(calc.total_price)
 
 
+@dataclass(frozen=True, slots=True)
+class TurnUsageRecord:
+    """Per-turn execution metrics for `/usage` breakdown table."""
+
+    turn_no: int
+    model_spec: str
+    requests: int
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    elapsed_seconds: float
+    ttft_seconds: float | None
+    cost_usd: Decimal | None
+
+
 @dataclass
 class ChatSession:
     """Mutable state for an interactive multi-turn REPL conversation."""
@@ -64,6 +79,7 @@ class ChatSession:
     has_unpriced_turns: bool = False
     compact_threshold: float = DEFAULT_COMPACT_THRESHOLD
     context_window_override: int | None = None
+    turn_records: list[TurnUsageRecord] = field(default_factory=list)
 
     def context_budget(self) -> ContextBudget:
         """Compute current context window utilization for this session."""
@@ -103,6 +119,19 @@ class ChatSession:
             self.has_unpriced_turns = True
         else:
             self.estimated_cost_usd += cost
+        self.turn_records.append(
+            TurnUsageRecord(
+                turn_no=self.turn_count,
+                model_spec=self.resolved.spec.canonical,
+                requests=turn.usage.requests,
+                input_tokens=turn.usage.input_tokens,
+                output_tokens=turn.usage.output_tokens,
+                total_tokens=turn.usage.total_tokens,
+                elapsed_seconds=turn.elapsed_seconds,
+                ttft_seconds=turn.ttft_seconds,
+                cost_usd=cost,
+            )
+        )
         self.save()
 
     def save(self) -> None:
@@ -171,6 +200,7 @@ SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/resume <id>", "Resume a saved session by full ID or unique prefix"),
     ("/clear", "Clear conversation history and start a new session ID"),
     ("/cost", "Show session turns, token usage, and estimated USD cost"),
+    ("/usage", "Show per-turn token, latency, and cost breakdown table"),
     ("/exit", "Exit the interactive chat session (alias: /quit)"),
 )
 
@@ -242,6 +272,49 @@ def _render_compaction_result(outcome: CompactionOutcome, console: Console, *, a
     )
 
 
+def _render_usage(session: ChatSession, console: Console) -> None:
+    if not session.turn_records:
+        console.print("[dim]No turns recorded yet in this session.[/dim]")
+        return
+
+    table = Table(title="Per-Turn Usage Breakdown", header_style="bold cyan")
+    table.add_column("#", justify="right", style="bold")
+    table.add_column("Model")
+    table.add_column("Reqs", justify="right")
+    table.add_column("In", justify="right")
+    table.add_column("Out", justify="right")
+    table.add_column("Total", justify="right")
+    table.add_column("Time", justify="right")
+    table.add_column("Cost (USD)", justify="right")
+
+    for rec in session.turn_records:
+        cost_col = f"${rec.cost_usd:.6f}" if rec.cost_usd is not None else "-"
+        table.add_row(
+            str(rec.turn_no),
+            rec.model_spec,
+            str(rec.requests),
+            f"{rec.input_tokens:,}",
+            f"{rec.output_tokens:,}",
+            f"{rec.total_tokens:,}",
+            f"{rec.elapsed_seconds:.2f}s",
+            cost_col,
+        )
+
+    table.add_section()
+    table.add_row(
+        "Total",
+        f"{len(session.turn_records)} turns",
+        str(session.usage.requests),
+        f"{session.usage.input_tokens:,}",
+        f"{session.usage.output_tokens:,}",
+        f"{session.usage.total_tokens:,}",
+        "-",
+        f"${session.estimated_cost_usd:.6f}",
+        style="bold",
+    )
+    console.print(table)
+
+
 def _render_cost(session: ChatSession, console: Console) -> None:
     budget = session.context_budget()
     table = Table(title="Session Usage & Cost", header_style="bold cyan", show_header=False)
@@ -287,6 +360,10 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
 
     if cmd == "/cost":
         _render_cost(session, console)
+        return True
+
+    if cmd == "/usage":
+        _render_usage(session, console)
         return True
 
     if cmd == "/context":

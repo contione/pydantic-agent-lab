@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, SecretStr
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.models import Model, infer_model
+from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers import Provider, infer_provider_class
 from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
@@ -102,8 +103,27 @@ class ModelFactory:
         base_url: str | None = None,
         api_key_env: str | None = None,
     ) -> ResolvedModel:
-        """Build a configured pydantic-ai `Model` wrapped in `ResolvedModel`."""
+        """Build a configured pydantic-ai `Model` (or `FallbackModel` for `chain:` specs)."""
         spec = self.parse(model_spec)
+
+        # Case 0: `chain:providerA:modelA,providerB:modelB` -> native FallbackModel
+        if spec.provider == "chain":
+            raw_members = [item.strip() for item in spec.model_id.split(",") if item.strip()]
+            if len(raw_members) < 2:
+                raise ValueError(
+                    f"Invalid fallback chain '{spec.canonical}': provide at least 2 comma-separated models."
+                )
+            resolved_members = [self.create(member) for member in raw_members]
+            fallback_model = FallbackModel(
+                resolved_members[0].model,
+                *(member.model for member in resolved_members[1:]),
+            )
+            canonical_members = ",".join(member.spec.canonical for member in resolved_members)
+            return ResolvedModel(
+                spec=ModelSpec(provider="chain", model_id=canonical_members, alias=spec.alias),
+                model=fallback_model,
+            )
+
         override: ProviderOverride | None = self.config.providers.get(spec.provider)
 
         effective_base_url = (
