@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from dotenv import load_dotenv
-from pydantic_ai import Agent
+from pydantic_ai import Agent, ApprovalRequired
 from rich.console import Console
 
 from agent_lab.agent import create_agent
@@ -25,7 +25,12 @@ from agent_lab.plugins import PluginManager
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
-PAX_UI_PLUGINS: tuple[str, ...] = ("persistence", "diffs", "terminal_status")
+PAX_UI_PLUGINS: tuple[str, ...] = ("ask_user", "persistence", "diffs", "terminal_status")
+
+
+def pax_approval_handler(action: str, detail: str) -> bool:
+    """Defer tool approval to Pax's native interactive picker instead of blocking stdin."""
+    raise ApprovalRequired(metadata={"action": action, "detail": detail})
 
 
 def build_pax_agent(
@@ -58,7 +63,7 @@ def build_pax_agent(
         workspace_root=workspace_root,
         permission_mode=permission,
         config=cfg,
-        approval_handler=approval_handler,
+        approval_handler=approval_handler or pax_approval_handler,
     )
     plugin_caps = PluginManager(workspace_root).active_capabilities()
     mcp_toolsets = build_mcp_toolsets(load_mcp_config(workspace_root))

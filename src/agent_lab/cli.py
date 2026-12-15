@@ -841,7 +841,6 @@ def chat(
                 workspace=workspace,
                 permission=perm_mode_pax,
                 config_path=config,
-                approval_handler=_cli_approval_handler,
             )
         except (FileNotFoundError, TypeError, ValueError) as exc:
             console.print(f"[bold red]Config Error:[/bold red] {exc}")

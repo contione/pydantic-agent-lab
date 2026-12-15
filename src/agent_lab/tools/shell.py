@@ -129,7 +129,7 @@ async def run_shell(
             "Only safe read-only/test commands are allowed in read-only mode."
         )
 
-    if mode == "ask" and risk != "safe":
+    if mode == "ask" and risk != "safe" and not getattr(ctx, "tool_call_approved", False):
         label = "DANGEROUS shell command" if risk == "dangerous" else "shell command"
         detail = f"Command: {cleaned}\nWorking dir: {workdir}\nRisk: {risk}"
         if not ctx.deps.request_approval(label, detail):
