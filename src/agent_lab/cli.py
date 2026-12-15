@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -27,6 +28,7 @@ from agent_lab.evals import builtin_eval_tasks, run_eval_suite
 from agent_lab.intent import classify_intent
 from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
+from agent_lab.pax_entry import build_pax_agent, launch_pax_tui
 from agent_lab.plugins import PluginManager
 from agent_lab.repl import (
     ChatSession,
@@ -802,8 +804,15 @@ def chat(
         Path | None,
         typer.Option("--db", help="Optional SQLite database path (defaults to ~/.mini_pup/config.db)."),
     ] = None,
+    ui: Annotated[
+        str,
+        typer.Option(
+            "--ui",
+            help="Terminal UI mode: auto (Pax TUI in TTY, classic in pipes), pax, or classic.",
+        ),
+    ] = "auto",
 ) -> None:
-    """Start an interactive multi-turn chat REPL with slash commands and SQLite persistence."""
+    """Start an interactive multi-turn chat powered by Pydantic AI Pax TUI (or classic REPL)."""
     load_dotenv()
     if permission not in ("read-only", "ask", "full"):
         console.print(
@@ -811,6 +820,38 @@ def chat(
             "Choose from: read-only, ask, full."
         )
         raise typer.Exit(code=1)
+
+    if ui not in ("auto", "pax", "classic"):
+        console.print(
+            f"[bold red]Config Error:[/bold red] Invalid UI mode '{ui}'. "
+            "Choose from: auto, pax, classic."
+        )
+        raise typer.Exit(code=1)
+
+    use_pax = ui == "pax" or (
+        ui == "auto" and db is None and sys.stdin.isatty() and sys.stdout.isatty()
+    )
+    if use_pax:
+        perm_mode_pax: PermissionMode = permission  # type: ignore[assignment]
+        try:
+            agent, deps = build_pax_agent(
+                model_spec=model,
+                base_url=base_url,
+                api_key_env=api_key_env,
+                workspace=workspace,
+                permission=perm_mode_pax,
+                config_path=config,
+                approval_handler=_cli_approval_handler,
+            )
+        except (FileNotFoundError, TypeError, ValueError) as exc:
+            console.print(f"[bold red]Config Error:[/bold red] {exc}")
+            raise typer.Exit(code=1) from None
+
+        try:
+            launch_pax_tui(agent, deps=deps, resume=resume, console=console)
+        except KeyboardInterrupt:
+            raise typer.Exit(code=130) from None
+        return
 
     try:
         cfg = load_config(config_path=config)
