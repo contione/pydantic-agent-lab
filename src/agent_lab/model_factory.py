@@ -40,23 +40,13 @@ class ResolvedModel:
     api_key_env: str
 
 
-def _default_provider_name(config: AppConfig) -> str:
-    """Infer fallback provider name from `config.default_model`."""
-    if ":" in config.default_model:
-        prefix, _ = config.default_model.split(":", 1)
-        if prefix in config.providers:
-            return prefix
-    return "deepseek"
-
-
 def parse_model_spec(raw: str, config: AppConfig) -> ModelSpec:
-    """Parse a user model string (`provider:model_id`, alias, or bare model id).
+    """Parse a user model string (`provider:model_id` or configured alias).
 
     Examples:
     - `deepseek:deepseek-v4-flash` -> ModelSpec(provider="deepseek", model_id="deepseek-v4-flash")
     - `anthropic:claude-sonnet-4-5` -> ModelSpec(provider="anthropic", model_id="claude-sonnet-4-5")
     - `claude` (alias) -> ModelSpec(provider="anthropic", model_id="claude-sonnet-4-5", alias="claude")
-    - `deepseek-v4-flash` (bare) -> ModelSpec(provider="deepseek", model_id="deepseek-v4-flash")
     """
     cleaned = raw.strip()
     if not cleaned:
@@ -67,14 +57,14 @@ def parse_model_spec(raw: str, config: AppConfig) -> ModelSpec:
         alias_used = cleaned
         cleaned = config.aliases[cleaned].strip()
 
-    if ":" in cleaned:
-        provider_name, model_id = cleaned.split(":", 1)
-        provider_name = provider_name.strip()
-        model_id = model_id.strip()
-    else:
-        provider_name = _default_provider_name(config)
-        model_id = cleaned
+    if ":" not in cleaned:
+        available_aliases = ", ".join(sorted(config.aliases))
+        raise ValueError(
+            f"Invalid model specification '{raw}'. Expected '<provider>:<model_id>' "
+            f"or a known alias ({available_aliases})."
+        )
 
+    provider_name, model_id = (part.strip() for part in cleaned.split(":", 1))
     if not provider_name or not model_id:
         raise ValueError(
             f"Invalid model specification '{raw}'. Expected format '<provider>:<model_id>'."

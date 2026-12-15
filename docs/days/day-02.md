@@ -16,10 +16,11 @@
      4. CLI 显式 `--config / -c` 参数
    - 新增 `resolve_secret()` 与 `mask_secret()`，将环境变量密钥封装为 `pydantic.SecretStr`（打印与日志自动脱敏），缺失时抛出带清晰提示的 `MissingSecretError`。
 2. **多 Provider 模型工厂（`src/agent_lab/model_factory.py`）**：
-   - 实现 `parse_model_spec()`，同时支持三种输入形式：
+   - 实现 `parse_model_spec()`，强制规范格式并支持别名：
      - 标准前缀格式：`deepseek:deepseek-v4-flash`、`anthropic:claude-sonnet-4-5`、`openai-chat:qwen/qwen3-coder`
-     - 快捷别名：`claude`、`kimi`、`gpt`、`fast`
-     - Day 1 裸模型名兼容：`deepseek-v4-flash`（自动补全默认 provider 前缀）
+     - 快捷别名：`claude`、`kimi`、`gpt`、`fast`（均从 `default_providers()` 动态派生，零重复硬编码）
+   - 支持通过环境变量 `MINI_PUP_MODEL` 覆盖全局默认模型（无需修改代码或配置文件）。
+   - 彻底清理了 Day 1 在 `agent.py` 中遗留的 `DEFAULT_MODEL` / `DEFAULT_BASE_URL` / `build_openai_compatible_model()` 重复定义，保持单一事实来源（Single Source of Truth）。
    - 实现 `ModelFactory.create()`，按 `ProviderConfig.kind` 分发构造 `pydantic-ai` 原生 Provider 与 Model：
      - `deepseek` -> `DeepSeekProvider` + `OpenAIChatModel`
      - `openai` -> `OpenAIProvider` + `OpenAIChatModel`

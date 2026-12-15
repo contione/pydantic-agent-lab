@@ -1,4 +1,4 @@
-"""Day 1 unit tests using pydantic-ai's deterministic TestModel (no API key required)."""
+"""Core Agent execution tests using pydantic-ai's deterministic TestModel."""
 
 from __future__ import annotations
 
@@ -7,26 +7,20 @@ from pydantic_ai.models.test import TestModel
 from typer.testing import CliRunner
 
 from agent_lab import cli
-from agent_lab.agent import ask_once, build_openai_compatible_model
+from agent_lab.agent import ask_once
 from agent_lab.model_factory import ModelSpec, ResolvedModel
 
 runner = CliRunner()
 
 
 def test_ask_once_returns_output_and_usage() -> None:
-    model = TestModel(custom_output_text="Hello from mini-pup Day 1!")
+    model = TestModel(custom_output_text="Hello from mini-pup!")
     result = ask_once("Say hello", model=model)
 
-    assert result.output == "Hello from mini-pup Day 1!"
+    assert result.output == "Hello from mini-pup!"
     usage = result.usage
     assert usage.requests == 1
     assert usage.total_tokens > 0
-
-
-def test_missing_api_key_raises_helpful_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("NON_EXISTENT_TEST_KEY", raising=False)
-    with pytest.raises(ValueError, match="NON_EXISTENT_TEST_KEY"):
-        build_openai_compatible_model(api_key_env="NON_EXISTENT_TEST_KEY")
 
 
 def test_cli_ask_command_with_mocked_model(monkeypatch: pytest.MonkeyPatch) -> None:

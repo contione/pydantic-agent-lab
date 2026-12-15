@@ -11,10 +11,19 @@ from pydantic import BaseModel, Field, SecretStr
 
 ProviderKind = Literal["deepseek", "openai", "openai-chat", "anthropic", "moonshotai"]
 
-DEFAULT_MODEL_SPEC = "deepseek:deepseek-v4-flash"
+DEFAULT_PROVIDER = "deepseek"
 USER_CONFIG_PATH = Path.home() / ".mini_pup" / "config.toml"
 PROJECT_CONFIG_FILENAME = "mini-pup.toml"
 CONFIG_ENV_VAR = "MINI_PUP_CONFIG"
+MODEL_ENV_VAR = "MINI_PUP_MODEL"
+
+_ALIAS_TO_PROVIDER: dict[str, str] = {
+    "fast": "deepseek",
+    "deepseek": "deepseek",
+    "claude": "anthropic",
+    "gpt": "openai",
+    "kimi": "moonshotai",
+}
 
 
 class MissingSecretError(ValueError):
@@ -43,13 +52,13 @@ class ProviderConfig(BaseModel):
 class AppConfig(BaseModel):
     """Top-level configuration for mini-pup."""
 
-    default_model: str = DEFAULT_MODEL_SPEC
+    default_model: str
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     aliases: dict[str, str] = Field(default_factory=dict)
 
 
 def default_providers() -> dict[str, ProviderConfig]:
-    """Built-in provider registry aligned with pydantic-ai providers."""
+    """Single source of truth for built-in provider presets."""
     return {
         "deepseek": ProviderConfig(
             kind="deepseek",
@@ -89,23 +98,25 @@ def default_providers() -> dict[str, ProviderConfig]:
     }
 
 
-def default_aliases() -> dict[str, str]:
-    """Convenient shorthand aliases for common models."""
-    return {
-        "fast": "deepseek:deepseek-v4-flash",
-        "deepseek": "deepseek:deepseek-v4-flash",
-        "claude": "anthropic:claude-sonnet-4-5",
-        "gpt": "openai:gpt-4.1-mini",
-        "kimi": "moonshotai:kimi-k2.5",
-    }
+def _derive_aliases(providers: dict[str, ProviderConfig]) -> dict[str, str]:
+    """Derive shorthand aliases from provider default models to avoid duplicating model IDs."""
+    aliases: dict[str, str] = {}
+    for alias, provider_name in _ALIAS_TO_PROVIDER.items():
+        provider = providers.get(provider_name)
+        if provider and provider.default_model:
+            aliases[alias] = f"{provider_name}:{provider.default_model}"
+    return aliases
 
 
 def default_config() -> AppConfig:
     """Return the built-in default application configuration."""
+    providers = default_providers()
+    default_provider_cfg = providers[DEFAULT_PROVIDER]
+    assert default_provider_cfg.default_model is not None
     return AppConfig(
-        default_model=DEFAULT_MODEL_SPEC,
-        providers=default_providers(),
-        aliases=default_aliases(),
+        default_model=f"{DEFAULT_PROVIDER}:{default_provider_cfg.default_model}",
+        providers=providers,
+        aliases=_derive_aliases(providers),
     )
 
 
@@ -158,13 +169,14 @@ def load_config(
     cwd: Path | None = None,
     user_config_path: Path = USER_CONFIG_PATH,
 ) -> AppConfig:
-    """Load AppConfig by layering built-in defaults, user config, and project/explicit config.
+    """Load AppConfig by layering built-in defaults, TOML configs, and env overrides.
 
     Precedence (lowest -> highest):
     1. Built-in defaults (`default_config()`)
     2. User global config (`~/.mini_pup/config.toml`)
     3. Project config (`./mini-pup.toml`) or `MINI_PUP_CONFIG` env var
     4. Explicit `config_path` argument (if provided)
+    5. `MINI_PUP_MODEL` environment variable (overrides `default_model`)
     """
     config = default_config()
 
@@ -193,6 +205,10 @@ def load_config(
     for path in candidate_paths:
         raw = load_toml_file(path)
         config = _merge_config_dict(config, raw)
+
+    env_model = os.environ.get(MODEL_ENV_VAR, "").strip()
+    if env_model:
+        config = config.model_copy(update={"default_model": env_model})
 
     return config
 

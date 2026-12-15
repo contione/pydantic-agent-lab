@@ -17,6 +17,7 @@ Build `mini-pup`, a clean, strongly-typed mini Coding Agent in 21 daily iteratio
 - Python 3.11+, managed with `uv`.
 - Strict type annotations everywhere; validate external inputs with Pydantic v2.
 - Never hardcode or commit plaintext API keys.
+- **Continuous refactoring (no legacy baggage)**: Refactor existing code as part of every daily iteration to keep a clean architecture and Single Source of Truth. Do NOT keep obsolete compatibility wrappers or duplicate constants from earlier days.
 
 ## Commands
 - `uv sync --extra dev` — install dependencies

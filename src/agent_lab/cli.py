@@ -118,7 +118,7 @@ def ask(
         typer.Option(
             "--model",
             "-m",
-            help="Model spec (`provider:model_id`), alias (e.g. `claude`, `kimi`), or bare model ID.",
+            help="Model spec (`provider:model_id`) or alias (e.g. `claude`, `kimi`).",
         ),
     ] = None,
     base_url: Annotated[

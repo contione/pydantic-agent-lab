@@ -36,13 +36,24 @@ def test_parse_model_spec_variants() -> None:
     assert spec_alias.model_id == "kimi-k2.5"
     assert spec_alias.alias == "kimi"
 
-    spec_bare = parse_model_spec("deepseek-v4-flash", cfg)
-    assert spec_bare.provider == "deepseek"
-    assert spec_bare.model_id == "deepseek-v4-flash"
-
     spec_vendor_slash = parse_model_spec("openai-chat:qwen/qwen3-coder", cfg)
     assert spec_vendor_slash.provider == "openai-chat"
     assert spec_vendor_slash.model_id == "qwen/qwen3-coder"
+
+
+def test_parse_model_spec_rejects_bare_unknown_model() -> None:
+    cfg = default_config()
+    with pytest.raises(ValueError, match="Expected '<provider>:<model_id>'"):
+        parse_model_spec("some-bare-model", cfg)
+
+
+def test_load_config_respects_model_env_override(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("MINI_PUP_MODEL", "anthropic:claude-sonnet-4-5")
+    cfg = load_config(cwd=tmp_path, user_config_path=tmp_path / "nonexistent.toml")
+    assert cfg.default_model == "anthropic:claude-sonnet-4-5"
 
 
 def test_parse_model_spec_rejects_unknown_provider() -> None:
