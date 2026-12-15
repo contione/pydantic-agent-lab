@@ -70,20 +70,41 @@ def _format_usage_footer(
 
 
 async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurnResult:
-    """Stream the response with a thinking spinner that transitions into live Markdown."""
+    """Stream with a bounded Rich Live preview, then print the full Markdown once.
+
+    Using `vertical_overflow="ellipsis"` + `transient=True` prevents Rich Live from
+    duplicating scrollback lines when streamed output exceeds the terminal height.
+    """
     spinner = Spinner("dots", text=f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
+    partial_text = ""
+
+    def _on_text(text: str) -> None:
+        nonlocal partial_text
+        partial_text = text
+        live.update(Markdown(text))
+
     console.print()
-    with Live(
-        spinner,
-        console=console,
-        refresh_per_second=12,
-        vertical_overflow="visible",
-    ) as live:
-        return await ask_stream(
-            prompt,
-            model=resolved.model,
-            on_text=lambda text: live.update(Markdown(text)),
-        )
+    try:
+        with Live(
+            spinner,
+            console=console,
+            refresh_per_second=12,
+            vertical_overflow="ellipsis",
+            transient=True,
+        ) as live:
+            turn = await ask_stream(
+                prompt,
+                model=resolved.model,
+                on_text=_on_text,
+            )
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        if partial_text:
+            console.print(Markdown(partial_text))
+        raise
+
+    if turn.output:
+        console.print(Markdown(turn.output))
+    return turn
 
 
 @app.command()
