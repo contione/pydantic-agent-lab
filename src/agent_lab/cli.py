@@ -18,6 +18,8 @@ from rich.table import Table
 from agent_lab import __version__
 from agent_lab.agent import StreamTurnResult, ask_once, ask_stream
 from agent_lab.config import has_secret, load_config
+from agent_lab.deps import PermissionMode, WorkspaceDeps
+from agent_lab.intent import classify_intent
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
 
 app = typer.Typer(
@@ -167,8 +169,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 3 — Streaming Output & Rich Rendering[/bold green]\n"
-            "Next : [yellow]Day 4 — Structured Output & RunContext (Deps)[/yellow]\n"
+            "Stage: [bold green]Day 4 — Structured Output & RunContext (Deps)[/bold green]\n"
+            "Next : [yellow]Day 5 — Interactive REPL & Slash Commands[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
@@ -317,6 +319,96 @@ def ask(
     except (KeyboardInterrupt, asyncio.CancelledError):
         console.print("\n[yellow]Interrupted by user.[/yellow]")
         raise typer.Exit(code=130) from None
+
+
+@app.command()
+def classify(
+    prompt: Annotated[str, typer.Argument(help="Coding request to classify.")],
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Model spec (`provider:model_id`) or alias."),
+    ] = None,
+    permission: Annotated[
+        str,
+        typer.Option(
+            "--permission",
+            "-p",
+            help="Workspace permission mode: read-only, ask, or full.",
+        ),
+    ] = "ask",
+    workspace: Annotated[
+        Path | None,
+        typer.Option("--workspace", "-w", help="Workspace root directory (defaults to CWD)."),
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional path to a TOML config file."),
+    ] = None,
+    as_json: Annotated[
+        bool,
+        typer.Option("--json", help="Print the validated CodeIntent as raw JSON."),
+    ] = False,
+) -> None:
+    """Classify a coding request into a strongly-typed CodeIntent using WorkspaceDeps."""
+    load_dotenv()
+    if permission not in ("read-only", "ask", "full"):
+        console.print(
+            f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
+            "Choose from: read-only, ask, full."
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        cfg = load_config(config_path=config)
+        resolved = resolve_model(model_spec=model, config_path=config)
+    except (FileNotFoundError, TypeError, ValueError) as exc:
+        console.print(f"[bold red]Config Error:[/bold red] {exc}")
+        raise typer.Exit(code=1) from None
+
+    perm_mode: PermissionMode = permission  # type: ignore[assignment]
+    deps = WorkspaceDeps(
+        workspace_root=workspace or Path.cwd(),
+        permission_mode=perm_mode,
+        config=cfg,
+    )
+
+    start = time.perf_counter()
+    with console.status(f"[cyan]Classifying intent with {resolved.spec.canonical}...[/cyan]"):
+        result = classify_intent(prompt, model=resolved.model, deps=deps)
+    elapsed = time.perf_counter() - start
+    intent = result.output
+
+    if as_json:
+        console.print(intent.model_dump_json(indent=2), markup=False, highlight=False)
+        return
+
+    table = Table(title="Code Intent Classification", header_style="bold cyan", show_header=False)
+    table.add_column("Field", style="bold")
+    table.add_column("Value")
+    table.add_row("Category", f"[cyan]{intent.category}[/cyan]")
+    table.add_row("Summary", intent.summary)
+    table.add_row("Requires Write", "yes" if intent.requires_write else "no")
+    table.add_row("Risk Level", intent.risk_level)
+    table.add_row("Confidence", f"{intent.confidence:.0%}")
+    table.add_row("Permission Mode", deps.permission_mode)
+    table.add_row(
+        "Blocked",
+        "[bold red]yes (read-only)[/bold red]" if intent.blocked_by_permission else "[green]no[/green]",
+    )
+    if intent.suggested_steps:
+        steps_text = "\n".join(f"{i}. {step}" for i, step in enumerate(intent.suggested_steps, 1))
+        table.add_row("Suggested Steps", steps_text)
+
+    console.print()
+    console.print(table)
+    console.print()
+    console.print(
+        _format_usage_footer(
+            model_name=resolved.spec.canonical,
+            elapsed=elapsed,
+            usage=result.usage,
+        )
+    )
 
 
 if __name__ == "__main__":
