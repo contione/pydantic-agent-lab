@@ -25,7 +25,8 @@ from agent_lab.config import has_secret, load_config
 from agent_lab.deps import PermissionMode, WorkspaceDeps
 from agent_lab.intent import classify_intent
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
-from agent_lab.repl import ChatSession, run_chat_repl
+from agent_lab.repl import ChatSession, render_sessions_table, run_chat_repl
+from agent_lab.storage import SessionStore
 
 app = typer.Typer(
     name="mini-pup",
@@ -239,8 +240,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 8 — Shell Execution & Human-in-the-Loop Approval[/bold green]\n"
-            "Next : [yellow]Day 9 — SQLite Session Persistence & /resume[/yellow]\n"
+            "Stage: [bold green]Day 9 — SQLite Session Persistence (config.db) & /resume[/bold green]\n"
+            "Next : [yellow]Day 10 — Context Window Monitor & Auto Compaction[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
@@ -511,6 +512,22 @@ def classify(
 
 
 @app.command()
+def sessions(
+    limit: Annotated[
+        int,
+        typer.Option("--limit", "-n", help="Maximum number of recent sessions to display."),
+    ] = 20,
+    db: Annotated[
+        Path | None,
+        typer.Option("--db", help="Optional SQLite database path (defaults to ~/.mini_pup/config.db)."),
+    ] = None,
+) -> None:
+    """List recent saved chat sessions from SQLite."""
+    store = SessionStore(db_path=db)
+    render_sessions_table(store.list_sessions(limit=limit), console)
+
+
+@app.command()
 def chat(
     model: Annotated[
         str | None,
@@ -540,8 +557,16 @@ def chat(
         Path | None,
         typer.Option("--config", "-c", help="Optional path to a TOML config file."),
     ] = None,
+    resume: Annotated[
+        str | None,
+        typer.Option("--resume", "-r", help="Resume a saved session by full ID or prefix."),
+    ] = None,
+    db: Annotated[
+        Path | None,
+        typer.Option("--db", help="Optional SQLite database path (defaults to ~/.mini_pup/config.db)."),
+    ] = None,
 ) -> None:
-    """Start an interactive multi-turn chat REPL with slash commands."""
+    """Start an interactive multi-turn chat REPL with slash commands and SQLite persistence."""
     load_dotenv()
     if permission not in ("read-only", "ask", "full"):
         console.print(
@@ -570,7 +595,20 @@ def chat(
         config=cfg,
         approval_handler=_cli_approval_handler,
     )
-    session = ChatSession(resolved=resolved, deps=deps, factory=factory)
+    store = SessionStore(db_path=db)
+    session = ChatSession(resolved=resolved, deps=deps, factory=factory, store=store)
+
+    if resume is not None:
+        try:
+            stored = store.load_session(resume)
+        except ValueError as exc:
+            console.print(f"[bold red]Resume Error:[/bold red] {exc}")
+            raise typer.Exit(code=1) from None
+        if stored is None:
+            console.print(f"[bold red]Resume Error:[/bold red] Session '{resume}' not found.")
+            raise typer.Exit(code=1)
+        if warn := session.load_stored(stored):
+            console.print(f"[yellow]Note:[/yellow] {warn}")
 
     run_chat_repl(
         session=session,
