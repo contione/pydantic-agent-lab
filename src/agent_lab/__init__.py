@@ -1,3 +1,3 @@
-"""Pydantic Agent Lab — 21-day hands-on mini Coding Agent."""
+"""mini-pup: 21-day hands-on Coding Agent built on pydantic-ai."""
 
-__version__ = "0.1.0"
+__version__ = "1.0.0"

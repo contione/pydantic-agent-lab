@@ -37,6 +37,7 @@ from agent_lab.repl import (
 )
 from agent_lab.storage import SessionStore
 from agent_lab.telemetry import TelemetryHandle, configure_telemetry, format_trace_tree
+from agent_lab.web import create_web_app
 from agent_lab.worktree import (
     WorktreeSession,
     create_worktree,
@@ -269,13 +270,63 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 20 — OpenTelemetry Observability & Trace Tree[/bold green]\n"
-            "Next : [yellow]Day 21 — Packaging, FastAPI/SSE Web UI, CI, SWE-bench & v1.0.0[/yellow]\n"
-            "Plan : https://contione.github.io/pydantic-agent-lab/",
+            "Stage: [bold green]Day 21 — v1.0.0 Release Complete (All 21 Days Shipped!)[/bold green]\n"
+            "Docs : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
         )
     )
+
+
+@app.command()
+def web(
+    host: Annotated[str, typer.Option("--host", help="Bind host address.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port", help="Bind port.")] = 8765,
+    model: Annotated[
+        str | None,
+        typer.Option("--model", "-m", help="Model spec (`provider:model_id`) or alias."),
+    ] = None,
+    workspace: Annotated[
+        Path | None,
+        typer.Option("--workspace", "-w", help="Workspace root directory (defaults to CWD)."),
+    ] = None,
+    permission: Annotated[
+        str,
+        typer.Option("--permission", "-p", help="Permission mode: read-only, ask, or full."),
+    ] = "read-only",
+    config: Annotated[
+        Path | None,
+        typer.Option("--config", "-c", help="Optional path to a TOML config file."),
+    ] = None,
+) -> None:
+    """Launch the minimal local Starlette/SSE Web UI for mini-pup."""
+    import uvicorn
+
+    load_dotenv()
+    if permission not in ("read-only", "ask", "full"):
+        console.print(
+            f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
+            "Choose from: read-only, ask, full."
+        )
+        raise typer.Exit(code=1)
+
+    try:
+        resolved = resolve_model(model_spec=model, config_path=config)
+    except (FileNotFoundError, TypeError, ValueError) as exc:
+        console.print(f"[bold red]Config Error:[/bold red] {exc}")
+        raise typer.Exit(code=1) from None
+
+    perm_mode: PermissionMode = permission  # type: ignore[assignment]
+    asgi_app = create_web_app(
+        resolved=resolved,
+        workspace_root=workspace or Path.cwd(),
+        permission_mode=perm_mode,
+    )
+    console.print(
+        f"[bold cyan]mini-pup Web UI[/bold cyan] running at http://{host}:{port} "
+        f"[dim](model={resolved.spec.canonical}, mode={perm_mode})[/dim]"
+    )
+    uvicorn.run(asgi_app, host=host, port=port)
 
 
 @app.command(name="eval")
