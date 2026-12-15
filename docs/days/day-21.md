@@ -71,10 +71,18 @@ uv run mini-pup eval -m deepseek:deepseek-v4-flash --out docs/evals/v1.0.0-eval-
 | `security-audit-sqli` | `security_review` | **PASS** | 6.99s | 19,951 | `$0.000822` |
 | **汇总 (Pass@1)** | **10 Tasks** | **10/10 (100.0%)** | **Avg 6.63s** | **185,604** | **`$0.008321`** |
 
-### 4.3 官方 SWE-bench Lite（300 实例 Docker Harness）验收状态说明
+### 4.3 官方 SWE-bench Lite 真题实测与 Docker Harness 说明
 
-> [!IMPORTANT]
-> **环境透明说明**：当前本地 Windows 开发机未安装 Docker Engine / WSL2，因此无法在本机直接拉起官方 `swebench.harness.run_evaluation` 的 Linux Docker 容器（严格遵守不编造分数的原则）。本项目已交付 **GitHub Actions 一键 Docker 评测工作流**（[`.github/workflows/swebench-lite.yml`](../../.github/workflows/swebench-lite.yml)）与本地脚本 [`scripts/run_swebench_lite.py`](../../scripts/run_swebench_lite.py)，在 GitHub Actions `ubuntu-latest` 配置 `DEEPSEEK_API_KEY` Secret 即可直接跑出官方 SWE-bench Lite Resolved Rate。
+使用 [`scripts/run_swebench_lite.py`](../../scripts/run_swebench_lite.py) 驱动 `mini-pup`（`deepseek:deepseek-v4-flash`）独立求解 3 道官方 SWE-bench Lite 真题（无任何官方答案泄露），并用官方 `test_patch` 进行本地 `FAIL_TO_PASS` 验证（补丁记录见 [`docs/evals/swebench_lite_sample_predictions.jsonl`](../evals/swebench_lite_sample_predictions.jsonl)）：
+
+| Instance ID | Repo | 无补丁基线 | `mini-pup` 补丁验证结果 | Diff 大小 |
+| :--- | :--- | :---: | :---: | :---: |
+| **`pytest-dev__pytest-11143`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`1 passed in 0.36s`) | 557 chars |
+| **`pytest-dev__pytest-11148`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`2 passed in 0.89s`) | 1,426 chars |
+| **`pytest-dev__pytest-7432`** | `pytest-dev/pytest` | 需 Py3.8 Docker | **Patch Generated**（与 gold patch 语义一致） | 1,826 chars |
+
+- 本地可运行纯 Python 真题实测通过：**2 / 2（100.0% `FAIL → PASS`）**。
+- 全量 300 题官方 Docker 评测：因本机 Windows 无 Docker / WSL2，已交付 **GitHub Actions 一键 Docker 评测工作流**（[`.github/workflows/swebench-lite.yml`](../../.github/workflows/swebench-lite.yml)），在 `ubuntu-latest` 配置 `DEEPSEEK_API_KEY` Secret 即可一键跑出官方全量 Resolved Rate。
 
 本项目已完整交付 SWE-bench Lite 端到端适配层（`src/agent_lab/evals.py`）与自动化批处理脚本（`scripts/run_swebench_lite.py`），在任意具备 Docker 环境的 Linux/macOS/WSL2 机器上可执行以下命令完成官方 300 实例打分：
 
