@@ -14,7 +14,7 @@ runner = CliRunner()
 
 
 def test_ask_once_returns_output_and_usage() -> None:
-    model = TestModel(custom_output_text="Hello from mini-pup!")
+    model = TestModel(call_tools=[], custom_output_text="Hello from mini-pup!")
     result = ask_once("Say hello", model=model)
 
     assert result.output == "Hello from mini-pup!"
@@ -26,7 +26,7 @@ def test_ask_once_returns_output_and_usage() -> None:
 def test_cli_ask_command_with_mocked_model(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_resolved = ResolvedModel(
         spec=ModelSpec(provider="deepseek", model_id="deepseek-v4-flash"),
-        model=TestModel(custom_output_text="CLI test ok"),
+        model=TestModel(call_tools=[], custom_output_text="CLI test ok"),
     )
     monkeypatch.setattr(cli, "resolve_model", lambda **_: fake_resolved)
 
