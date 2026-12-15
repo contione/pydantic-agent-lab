@@ -1,0 +1,167 @@
+"""Day 8: Async shell execution tool with timeout, output truncation, and approval flow."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from typing import Literal
+
+from pydantic_ai import RunContext
+from pydantic_ai.toolsets import FunctionToolset
+
+from agent_lab.deps import WorkspaceDeps
+from agent_lab.tools.fs import resolve_workspace_path
+
+CommandRisk = Literal["safe", "normal", "dangerous"]
+
+DEFAULT_SHELL_TIMEOUT = 30
+MAX_SHELL_TIMEOUT = 120
+MAX_SHELL_OUTPUT_CHARS = 12_000
+
+_SHELL_META_PATTERN = re.compile(r"(&&|\|\||[;|><`]|\$\()")
+
+_DANGEROUS_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\b", re.IGNORECASE),
+    re.compile(r"\brm\s+-[a-zA-Z]*f[a-zA-Z]*r\b", re.IGNORECASE),
+    re.compile(r"\b(del|erase)\s+/[sqf]\b", re.IGNORECASE),
+    re.compile(r"\b(rmdir|rd)\s+/s\b", re.IGNORECASE),
+    re.compile(r"\bremove-item\b.*-(recurse|force)\b", re.IGNORECASE),
+    re.compile(r"\bgit\s+reset\s+--hard\b", re.IGNORECASE),
+    re.compile(r"\bgit\s+push\b.*(--force|-f)\b", re.IGNORECASE),
+    re.compile(r"\bgit\s+clean\b.*-[a-zA-Z]*f", re.IGNORECASE),
+    re.compile(r"\b(shutdown|reboot|format|mkfs|dd\s+if=)\b", re.IGNORECASE),
+    re.compile(r"\bchmod\s+-R\s+777\b", re.IGNORECASE),
+    re.compile(r"\b(curl|wget|irm)\b.*\|\s*(sh|bash|pwsh|powershell|iex)\b", re.IGNORECASE),
+)
+
+_SAFE_PREFIXES: tuple[str, ...] = (
+    "pytest",
+    "uv run pytest",
+    "python -m pytest",
+    "ruff",
+    "uv run ruff",
+    "git status",
+    "git diff",
+    "git log",
+    "git branch",
+    "python --version",
+    "uv --version",
+    "ls",
+    "dir",
+    "pwd",
+    "echo ",
+)
+
+
+def classify_command(command: str) -> CommandRisk:
+    """Classify a shell command into `safe`, `normal`, or `dangerous`.
+
+    Commands containing shell chaining/redirection operators (`&&`, `;`, `|`, `>`, etc.)
+    are never classified as `safe` to prevent chained-command bypasses.
+    """
+    stripped = command.strip()
+    if not stripped:
+        return "normal"
+
+    for pattern in _DANGEROUS_PATTERNS:
+        if pattern.search(stripped):
+            return "dangerous"
+
+    if _SHELL_META_PATTERN.search(stripped):
+        return "normal"
+
+    lowered = stripped.lower()
+    for prefix in _SAFE_PREFIXES:
+        if lowered == prefix.strip() or lowered.startswith(f"{prefix.strip()} "):
+            return "safe"
+
+    return "normal"
+
+
+def _truncate_output(text: str, limit: int = MAX_SHELL_OUTPUT_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    omitted = len(text) - limit
+    return f"{text[:limit]}\n... (truncated {omitted} chars)"
+
+
+shell_toolset: FunctionToolset[WorkspaceDeps] = FunctionToolset(
+    id="shell",
+    instructions=(
+        "Use `run_shell` to run tests, linters, or workspace commands. "
+        "Prefer read-only file tools over shell commands for reading or searching code."
+    ),
+)
+
+
+@shell_toolset.tool
+async def run_shell(
+    ctx: RunContext[WorkspaceDeps],
+    command: str,
+    cwd: str = ".",
+    timeout_seconds: int = DEFAULT_SHELL_TIMEOUT,
+) -> str:
+    """Execute a shell command asynchronously inside the workspace with permission checks.
+
+    Args:
+        command: Shell command string to execute.
+        cwd: Working directory relative to workspace root (default: ".").
+        timeout_seconds: Execution timeout in seconds (1 to 120, default: 30).
+    """
+    cleaned = command.strip()
+    if not cleaned:
+        return "Error: command cannot be empty."
+
+    try:
+        workdir = resolve_workspace_path(ctx.deps.workspace_root, cwd)
+    except ValueError as exc:
+        return f"Error: {exc}"
+
+    if not workdir.is_dir():
+        return f"Error: working directory '{cwd}' does not exist or is not a directory."
+
+    risk = classify_command(cleaned)
+    mode = ctx.deps.permission_mode
+
+    if mode == "read-only" and risk != "safe":
+        return (
+            f"Error: shell command blocked in 'read-only' mode (risk={risk}): `{cleaned}`. "
+            "Only safe read-only/test commands are allowed in read-only mode."
+        )
+
+    if mode == "ask" and risk != "safe":
+        label = "DANGEROUS shell command" if risk == "dangerous" else "shell command"
+        detail = f"Command: {cleaned}\nWorking dir: {workdir}\nRisk: {risk}"
+        if not ctx.deps.request_approval(label, detail):
+            return f"Command denied by user (risk={risk}): `{cleaned}`."
+
+    clamped_timeout = max(1, min(timeout_seconds, MAX_SHELL_TIMEOUT))
+
+    proc = await asyncio.create_subprocess_shell(
+        cleaned,
+        cwd=str(workdir),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+
+    try:
+        stdout_bytes, stderr_bytes = await asyncio.wait_for(
+            proc.communicate(),
+            timeout=clamped_timeout,
+        )
+    except TimeoutError:
+        proc.kill()
+        await proc.wait()
+        return f"Error: command timed out after {clamped_timeout}s: `{cleaned}`"
+
+    stdout_text = _truncate_output(stdout_bytes.decode("utf-8", errors="replace").strip())
+    stderr_text = _truncate_output(stderr_bytes.decode("utf-8", errors="replace").strip())
+
+    parts = [f"exit_code={proc.returncode} | risk={risk} | cwd={cwd}"]
+    if stdout_text:
+        parts.append(f"--- stdout ---\n{stdout_text}")
+    if stderr_text:
+        parts.append(f"--- stderr ---\n{stderr_text}")
+    if not stdout_text and not stderr_text:
+        parts.append("(no output)")
+    return "\n".join(parts)
