@@ -5,18 +5,25 @@ description = "21-day hands-on lab to build a full-featured mini Coding Agent on
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "pydantic-ai-slim[openai,anthropic,mcp]>=1.0.0",
+    "pydantic>=2.0.0",
+    "pydantic-ai-slim[openai,anthropic,mcp]>=2.0.0,<3.0.0",
+    "pydantic-ai-pax>=0.81.0",
     "rich>=13.9.0",
     "typer>=0.15.0",
     "python-dotenv>=1.0.1",
     "opentelemetry-sdk>=1.39.0",
-    "pydantic-ai-pax>=0.81.0",
+    "tiktoken>=0.8.0",
+    "genai-prices>=0.1.7",
+    "starlette>=0.40.0",
+    "uvicorn>=0.30.0",
+    "pyyaml>=6.0.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3.0",
     "pytest-asyncio>=0.25.0",
+    "pytest-cov>=6.0.0",
     "ruff>=0.9.0",
 ]
 
@@ -25,10 +32,6 @@ mini-pup = "agent_lab.cli:app"
 
 [[tool.uv.index]]
 url = "https://pypi.org/simple"
-
-[[tool.uv.index]]
-url = "https://pypi.tuna.tsinghua.edu.cn/simple"
-default = true
 
 [build-system]
 requires = ["hatchling"]

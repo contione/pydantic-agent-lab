@@ -24,12 +24,13 @@ from agent_lab.compaction import (
     compute_context_budget,
 )
 from agent_lab.deps import WorkspaceDeps
-from agent_lab.mcp_client import LoadedMCPConfig, load_mcp_config
+from agent_lab.mcp_client import load_mcp_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel
-from agent_lab.plugins import LoadedPlugin, PluginManager
+from agent_lab.plugins import PluginManager
 from agent_lab.rules import build_dynamic_instructions, discover_rules_files
 from agent_lab.skills import discover_skills
-from agent_lab.storage import SessionStore, SessionSummary, StoredSession, new_session_id
+from agent_lab.storage import SessionStore, StoredSession, new_session_id
+from agent_lab.ui import render_mcp_table, render_plugins_table, render_sessions_table
 
 StreamTurnRunner = Callable[
     [str, ResolvedModel, WorkspaceDeps, list[ModelMessage]],
@@ -212,83 +213,6 @@ SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
     ("/usage", "Show per-turn token, latency, and cost breakdown table"),
     ("/exit", "Exit the interactive chat session (alias: /quit)"),
 )
-
-
-def render_sessions_table(
-    sessions: list[SessionSummary],
-    console: Console,
-    *,
-    active_session_id: str | None = None,
-) -> None:
-    """Render persisted sessions as a Rich Table."""
-    if not sessions:
-        console.print("[dim]No saved sessions found yet.[/dim]")
-        return
-
-    table = Table(title="Saved Sessions (config.db)", header_style="bold cyan")
-    table.add_column("ID", style="bold")
-    table.add_column("Title")
-    table.add_column("Model")
-    table.add_column("Turns", justify="right")
-    table.add_column("Tokens", justify="right")
-    table.add_column("Updated (UTC)")
-
-    for item in sessions:
-        marker = " *" if active_session_id and item.id == active_session_id else ""
-        table.add_row(
-            f"{item.id}{marker}",
-            item.title,
-            item.model_spec,
-            str(item.turn_count),
-            str(item.total_tokens),
-            item.updated_at,
-        )
-    console.print(table)
-
-
-def render_mcp_table(loaded: LoadedMCPConfig, console: Console) -> None:
-    """Render configured MCP servers as a Rich Table."""
-    if not loaded.servers:
-        console.print(
-            "[dim]No MCP servers configured (add `mcp_servers.json` in workspace or `~/.mini_pup/`).[/dim]"
-        )
-        return
-    table = Table(
-        title=f"MCP Servers ({loaded.source_path})",
-        header_style="bold cyan",
-    )
-    table.add_column("Server", style="bold")
-    table.add_column("Transport")
-    table.add_column("Enabled")
-    table.add_column("Deferred")
-    table.add_column("Target")
-    for name, entry in sorted(loaded.servers.items()):
-        target = entry.url or (f"{entry.command} {' '.join(entry.args)}".strip() if entry.command else "-")
-        table.add_row(
-            name,
-            entry.transport_kind,
-            "[green]yes[/green]" if entry.enabled else "[dim]no[/dim]",
-            "yes" if entry.defer_loading else "no",
-            target,
-        )
-    console.print(table)
-
-
-def render_plugins_table(plugins: dict[str, LoadedPlugin], console: Console) -> None:
-    """Render discovered plugins as a Rich Table."""
-    if not plugins:
-        console.print("[dim]No plugins discovered (add *.py files to ~/.mini_pup/plugins/).[/dim]")
-        return
-    table = Table(title="Discovered Plugins", header_style="bold cyan")
-    table.add_column("Plugin", style="bold")
-    table.add_column("Source")
-    table.add_column("Status")
-    table.add_column("Description")
-    for name in sorted(plugins):
-        item = plugins[name]
-        status_str = "[green]enabled[/green]" if item.enabled else "[yellow]disabled[/yellow]"
-        table.add_row(item.name, item.source, status_str, item.description)
-    console.print(table)
 
 
 def _render_help(console: Console) -> None:

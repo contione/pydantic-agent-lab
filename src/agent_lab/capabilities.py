@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pydantic_ai import RunContext
+from pydantic_ai.agent import AgentInstructions
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.toolsets import AbstractToolset
 
@@ -19,7 +20,7 @@ from agent_lab.tools import readonly_fs_toolset, shell_toolset, write_fs_toolset
 class WorkspaceRulesCapability(AbstractCapability[WorkspaceDeps]):
     """Injects runtime metadata, upward `AGENTS.md` rules, and `SKILL.md` index."""
 
-    def get_instructions(self):  # type: ignore[override]
+    def get_instructions(self) -> AgentInstructions[WorkspaceDeps]:
         def _instructions(ctx: RunContext[WorkspaceDeps]) -> str:
             return build_dynamic_instructions(ctx.deps)
 

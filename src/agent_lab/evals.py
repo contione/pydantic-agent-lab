@@ -76,7 +76,7 @@ class SWEBenchPrediction(BaseModel):
 
 
 def builtin_eval_tasks() -> list[EvalTask]:
-    """Return 5 representative coding-agent eval tasks (read, bugfix, test, refactor, tool)."""
+    """Return 10 coding-agent eval tasks (5 core + 5 multi-file/edge-case/security tasks)."""
     py = sys.executable
     return [
         EvalTask(
@@ -159,6 +159,164 @@ def builtin_eval_tasks() -> list[EvalTask]:
                 "c.py": "ANOTHER = 3\n",
             },
             expected_substrings=["b.py", "https://api.example.invalid/v2"],
+        ),
+        EvalTask(
+            id="multi-file-pricing-bug",
+            category="multi_file_fix",
+            prompt=(
+                "Run pytest to diagnose failing billing tests across `pricing.py` and `invoice.py`. "
+                "Fix all bugs in both modules so `pytest` passes cleanly."
+            ),
+            setup_files={
+                "pricing.py": (
+                    "def apply_discount(amount_cents: int, percent: int) -> int:\n"
+                    "    # BUG: subtracts percent instead of percentage and allows negative totals\n"
+                    "    return amount_cents - percent\n"
+                ),
+                "invoice.py": (
+                    "from pricing import apply_discount\n\n"
+                    "def compute_total(subtotal_cents: int, discount_pct: int, tax_pct: int, *, tax_exempt: bool = False) -> int:\n"
+                    "    discounted = apply_discount(subtotal_cents, discount_pct)\n"
+                    "    # BUG: ignores tax_exempt flag\n"
+                    "    tax = round(discounted * tax_pct / 100)\n"
+                    "    return discounted + tax\n"
+                ),
+                "test_billing.py": (
+                    "from invoice import compute_total\n"
+                    "from pricing import apply_discount\n\n"
+                    "def test_discount_and_clamping() -> None:\n"
+                    "    assert apply_discount(1000, 10) == 900\n"
+                    "    assert apply_discount(500, 150) == 0\n\n"
+                    "def test_invoice_tax_and_exempt() -> None:\n"
+                    "    assert compute_total(1000, 10, 10) == 990\n"
+                    "    assert compute_total(1000, 10, 10, tax_exempt=True) == 900\n"
+                ),
+            },
+            verify_cmd=[py, "-m", "pytest", "-q"],
+        ),
+        EvalTask(
+            id="api-signature-migration",
+            category="multi_file_refactor",
+            prompt=(
+                "Migrate `repo.py` and `service.py` so `fetch_user(uid)` is renamed to "
+                "`get_user(user_id: int, *, include_inactive: bool = False)` and inactive users "
+                "are filtered out unless `include_inactive=True`. Verify with `pytest`."
+            ),
+            setup_files={
+                "repo.py": (
+                    "USERS = {\n"
+                    "    1: {'id': 1, 'name': 'Ada', 'active': True},\n"
+                    "    2: {'id': 2, 'name': 'Bob', 'active': False},\n"
+                    "}\n\n"
+                    "def fetch_user(uid: int) -> dict | None:\n"
+                    "    return USERS.get(uid)\n"
+                ),
+                "service.py": (
+                    "from repo import fetch_user\n\n"
+                    "def display_user_name(user_id: int, *, include_inactive: bool = False) -> str:\n"
+                    "    user = fetch_user(user_id)\n"
+                    "    return user['name'] if user else 'unknown'\n"
+                ),
+                "test_service.py": (
+                    "import repo\n"
+                    "from service import display_user_name\n\n"
+                    "def test_migration() -> None:\n"
+                    "    assert hasattr(repo, 'get_user')\n"
+                    "    assert display_user_name(1) == 'Ada'\n"
+                    "    assert display_user_name(2) == 'unknown'\n"
+                    "    assert display_user_name(2, include_inactive=True) == 'Bob'\n"
+                ),
+            },
+            verify_cmd=[py, "-m", "pytest", "-q"],
+        ),
+        EvalTask(
+            id="lru-cache-edge-cases",
+            category="algorithm",
+            prompt=(
+                "Implement `LRUCache` in `cache.py` so all tests in `test_cache.py` pass "
+                "(capacity eviction, recency update on `get` and overwrite `put`). Verify with `pytest`."
+            ),
+            setup_files={
+                "cache.py": (
+                    "class LRUCache:\n"
+                    "    def __init__(self, capacity: int) -> None:\n"
+                    "        self.capacity = capacity\n\n"
+                    "    def get(self, key: str) -> int | None:\n"
+                    "        raise NotImplementedError\n\n"
+                    "    def put(self, key: str, value: int) -> None:\n"
+                    "        raise NotImplementedError\n"
+                ),
+                "test_cache.py": (
+                    "from cache import LRUCache\n\n"
+                    "def test_lru_eviction_and_recency() -> None:\n"
+                    "    c = LRUCache(2)\n"
+                    "    c.put('a', 1)\n"
+                    "    c.put('b', 2)\n"
+                    "    assert c.get('a') == 1  # 'a' is now MRU\n"
+                    "    c.put('c', 3)  # evicts 'b'\n"
+                    "    assert c.get('b') is None\n"
+                    "    c.put('a', 10)  # overwrite refreshes 'a'\n"
+                    "    c.put('d', 4)  # evicts 'c'\n"
+                    "    assert c.get('c') is None\n"
+                    "    assert c.get('a') == 10\n"
+                    "    assert c.get('d') == 4\n"
+                ),
+            },
+            verify_cmd=[py, "-m", "pytest", "-q"],
+        ),
+        EvalTask(
+            id="error-recovery-parser",
+            category="debug_recovery",
+            prompt=(
+                "Run `pytest` to see all failing cases in `test_parser.py`, then fix `parser.py` "
+                "to handle comments, blank lines, values containing `=`, and stripped quotes cleanly."
+            ),
+            setup_files={
+                "parser.py": (
+                    "def parse_kv(text: str) -> dict[str, str]:\n"
+                    "    out: dict[str, str] = {}\n"
+                    "    for line in text.splitlines():\n"
+                    "        k, v = line.split('=')\n"
+                    "        out[k] = v\n"
+                    "    return out\n"
+                ),
+                "test_parser.py": (
+                    "from parser import parse_kv\n\n"
+                    "def test_parse_kv_edge_cases() -> None:\n"
+                    "    raw = '\\n# comment\\nHOST = \"localhost\"\\nDSN = postgres://u:p@h/db?ssl=true\\n  \\n'\n"
+                    "    parsed = parse_kv(raw)\n"
+                    "    assert parsed == {'HOST': 'localhost', 'DSN': 'postgres://u:p@h/db?ssl=true'}\n"
+                ),
+            },
+            verify_cmd=[py, "-m", "pytest", "-q"],
+        ),
+        EvalTask(
+            id="security-audit-sqli",
+            category="security_review",
+            prompt=(
+                "Inspect `db_query.py` and fix the SQL injection vulnerability using parameterized "
+                "SQLite queries so `test_db_query.py` passes cleanly."
+            ),
+            setup_files={
+                "db_query.py": (
+                    "import sqlite3\n\n"
+                    "def find_user_by_name(conn: sqlite3.Connection, username: str) -> list[tuple[int, str]]:\n"
+                    "    # VULNERABLE: string interpolation allows SQL injection\n"
+                    "    sql = f\"SELECT id, username FROM users WHERE username = '{username}'\"\n"
+                    "    return list(conn.execute(sql).fetchall())\n"
+                ),
+                "test_db_query.py": (
+                    "import sqlite3\n"
+                    "from db_query import find_user_by_name\n\n"
+                    "def test_parameterized_query_blocks_sqli() -> None:\n"
+                    "    conn = sqlite3.connect(':memory:')\n"
+                    "    conn.execute('CREATE TABLE users (id INTEGER, username TEXT)')\n"
+                    "    conn.executemany('INSERT INTO users VALUES (?, ?)', [(1, 'alice'), (2, 'bob')])\n"
+                    "    assert find_user_by_name(conn, 'alice') == [(1, 'alice')]\n"
+                    "    assert find_user_by_name(conn, \"' OR '1'='1\") == []\n"
+                ),
+            },
+            verify_cmd=[py, "-m", "pytest", "-q"],
         ),
     ]
 

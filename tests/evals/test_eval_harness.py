@@ -17,11 +17,22 @@ from agent_lab.evals import (
 )
 
 
-def test_builtin_eval_suite_has_five_distinct_coding_tasks() -> None:
+def test_builtin_eval_suite_has_ten_distinct_coding_tasks() -> None:
     tasks = builtin_eval_tasks()
-    assert len(tasks) == 5
+    assert len(tasks) == 10
     categories = {t.category for t in tasks}
-    assert categories == {"read_code", "fix_bug", "write_test", "refactor", "tool_accuracy"}
+    assert {
+        "read_code",
+        "fix_bug",
+        "write_test",
+        "refactor",
+        "tool_accuracy",
+        "multi_file_fix",
+        "multi_file_refactor",
+        "algorithm",
+        "debug_recovery",
+        "security_review",
+    } == categories
 
 
 @pytest.mark.asyncio
