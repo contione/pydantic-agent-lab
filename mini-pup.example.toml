@@ -1,0 +1,24 @@
+# Copy to `mini-pup.toml` (project-local) or `~/.mini_pup/config.toml` (global).
+# Never put plaintext API keys here; always reference environment variable names via `api_key_env`.
+#
+# All pydantic-ai built-in providers (deepseek, anthropic, openai, moonshotai, google,
+# openrouter, ollama, groq, ...) work out of the box without any entry here.
+# Only configure providers below when you want to override a base_url/api_key_env
+# or register a custom OpenAI-compatible relay/gateway.
+
+default_model = "deepseek:deepseek-v4-flash"
+
+# Example 1: Override a built-in provider's base_url (e.g. Moonshot China endpoint)
+[providers.moonshotai]
+base_url = "https://api.moonshot.cn/v1"
+
+# Example 2: Register a custom OpenAI-compatible relay or local gateway
+[providers.my-relay]
+base_url = "https://your-relay.example.com/v1"
+api_key_env = "MY_RELAY_API_KEY"
+description = "Custom OpenAI-compatible relay"
+
+[aliases]
+fast = "deepseek:deepseek-v4-flash"
+claude = "anthropic:claude-sonnet-4-5"
+relay-claude = "my-relay:claude-sonnet-4-5"
