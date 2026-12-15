@@ -1,17 +1,18 @@
 """Automated SWE-bench Lite patch generator for mini-pup.
 
 Usage:
+    uv run python scripts/export_swe_bench_lite.py --out swe_bench_lite.jsonl
     uv run python scripts/run_swebench_lite.py \
-        --dataset path/to/swe_bench_lite.jsonl \
-        --repos-dir /tmp/swe_repos \
+        --dataset swe_bench_lite.jsonl \
+        --repos-dir .cache/swebench-repos \
         --model deepseek:deepseek-v4-flash \
-        --out predictions.jsonl \
+        --out docs/evals/swebench_predictions.jsonl \
         --limit 10
 
-Then evaluate `predictions.jsonl` with the official SWE-bench Docker harness:
+Then score `predictions.jsonl` with the official SWE-bench Docker harness:
     python -m swebench.harness.run_evaluation \
         --dataset_name princeton-nlp/SWE-bench_Lite \
-        --predictions_path predictions.jsonl \
+        --predictions_path docs/evals/swebench_predictions.jsonl \
         --max_workers 4 \
         --run_id mini-pup-v1.0.0
 """
@@ -20,62 +21,84 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import subprocess
+import json
 from pathlib import Path
 
 from dotenv import load_dotenv
+from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.models import Model
 
 from agent_lab.agent import ask_stream
+from agent_lab.config import load_config
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.evals import (
     SWEBenchInstance,
+    extract_repo_patch,
     format_swebench_prediction,
     load_swebench_instances,
+    prepare_repo_checkout,
 )
 from agent_lab.model_factory import ModelFactory
 
+TASK_PROMPT = (
+    "You are solving SWE-bench instance `{instance_id}` in repository `{repo}` "
+    "(base commit `{base_commit}`).\n"
+    "Locate the root cause from the problem statement, then apply the smallest correct fix "
+    "with `edit_file`. Prefer editing existing files over creating new ones.\n"
+    "Dependencies and test runners are usually NOT installed in this checkout, so do not "
+    "burn turns installing them; only call `run_shell` when a command is cheap and certainly "
+    "available.\n\n"
+    "Problem statement:\n{problem_statement}"
+)
 
-def _prepare_repo(repo_slug: str, base_commit: str, repos_dir: Path) -> Path:
-    repo_dir = repos_dir / repo_slug.replace("/", "__")
-    if not repo_dir.exists():
-        subprocess.run(
-            ["git", "clone", f"https://github.com/{repo_slug}.git", str(repo_dir)],
-            check=True,
-        )
-    subprocess.run(["git", "checkout", "--force", base_commit], cwd=repo_dir, check=True)
-    subprocess.run(["git", "clean", "-fdx"], cwd=repo_dir, check=True)
-    return repo_dir
+
+def _prediction_model_name(model_spec: str) -> str:
+    """Build a filesystem-safe `model_name_or_path` for the official harness report."""
+    return f"mini-pup-{model_spec.replace(':', '-')}"
 
 
-def _extract_patch(repo_dir: Path) -> str:
-    proc = subprocess.run(
-        ["git", "diff"],
-        cwd=repo_dir,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return proc.stdout
+def _completed_instance_ids(out_path: Path) -> set[str]:
+    """Return instance ids already written to `out_path` (for `--resume`)."""
+    if not out_path.exists():
+        return set()
+    ids: set[str] = set()
+    for line in out_path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        ids.add(str(json.loads(stripped)["instance_id"]))
+    return ids
 
 
 async def solve_instance(
     instance: SWEBenchInstance,
     *,
     repos_dir: Path,
-    model_spec: str,
-) -> str:
-    """Solve one SWE-bench Lite instance with mini-pup and return its `git diff` patch."""
-    repo_dir = _prepare_repo(instance.repo, instance.base_commit, repos_dir)
-    resolved = ModelFactory().create(model_spec)
+    model: Model,
+    timeout_seconds: float,
+) -> tuple[str, bool]:
+    """Solve one instance and return `(patch, timed_out)`.
+
+    A timed-out turn still yields whatever patch the agent had already written,
+    so partial work can score instead of being thrown away.
+    """
+    repo_dir = prepare_repo_checkout(instance.repo, instance.base_commit, repos_dir)
     deps = WorkspaceDeps(workspace_root=repo_dir, permission_mode="full")
-    prompt = (
-        f"You are solving SWE-bench instance `{instance.instance_id}` in repository `{instance.repo}`.\n"
-        "Inspect the codebase, reproduce or locate the bug, apply a minimal clean fix with `edit_file`, "
-        "and run relevant tests via `run_shell`.\n\n"
-        f"Problem statement:\n{instance.problem_statement}"
+    prompt = TASK_PROMPT.format(
+        instance_id=instance.instance_id,
+        repo=instance.repo,
+        base_commit=instance.base_commit,
+        problem_statement=instance.problem_statement,
     )
-    await ask_stream(prompt, model=resolved.model, deps=deps)
-    return _extract_patch(repo_dir)
+    timed_out = False
+    try:
+        await asyncio.wait_for(
+            ask_stream(prompt, model=model, deps=deps),
+            timeout=timeout_seconds,
+        )
+    except (TimeoutError, UsageLimitExceeded):
+        timed_out = True
+    return extract_repo_patch(repo_dir), timed_out
 
 
 async def _main() -> None:
@@ -86,26 +109,60 @@ async def _main() -> None:
     parser.add_argument("--model", default="deepseek:deepseek-v4-flash", help="Model spec.")
     parser.add_argument("--out", type=Path, default=Path("predictions.jsonl"), help="Output JSONL.")
     parser.add_argument("--limit", type=int, default=None, help="Optional max instances to run.")
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=900.0,
+        help="Per-instance wall-clock budget in seconds (default: 900).",
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Keep existing predictions in --out and skip instances already solved.",
+    )
     args = parser.parse_args()
 
     args.repos_dir.mkdir(parents=True, exist_ok=True)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     instances = load_swebench_instances(args.dataset, limit=args.limit)
+    # One model instance for the whole run; `ModelFactory` honours `mini-pup.toml`.
+    model = ModelFactory(load_config()).create(args.model).model
 
-    lines: list[str] = []
-    for idx, inst in enumerate(instances, start=1):
-        print(f"[{idx}/{len(instances)}] Solving {inst.instance_id}...")
-        patch = await solve_instance(inst, repos_dir=args.repos_dir, model_spec=args.model)
-        lines.append(
-            format_swebench_prediction(
-                instance_id=inst.instance_id,
-                model_name=f"mini-pup/{args.model}",
-                patch=patch,
+    done = _completed_instance_ids(args.out) if args.resume else set()
+    if not args.resume:
+        args.out.write_text("", encoding="utf-8")
+    print(f"{len(instances)} instances loaded, {len(done)} already solved.")
+
+    solved = 0
+    timed_out_count = 0
+    with args.out.open("a", encoding="utf-8") as sink:
+        for idx, inst in enumerate(instances, start=1):
+            if inst.instance_id in done:
+                print(f"[{idx}/{len(instances)}] skip {inst.instance_id} (already solved)")
+                continue
+            print(f"[{idx}/{len(instances)}] solving {inst.instance_id} ...", flush=True)
+            patch, timed_out = await solve_instance(
+                inst,
+                repos_dir=args.repos_dir,
+                model=model,
+                timeout_seconds=args.timeout,
             )
-        )
+            sink.write(
+                format_swebench_prediction(
+                    instance_id=inst.instance_id,
+                    model_name=_prediction_model_name(args.model),
+                    patch=patch,
+                )
+                + "\n"
+            )
+            sink.flush()
+            solved += 1
+            state = "timeout, partial patch" if timed_out else ("empty patch" if not patch else "ok")
+            timed_out_count += int(timed_out)
+            print(f"    -> {state} ({len(patch)} chars of diff)", flush=True)
 
-    args.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Wrote {len(lines)} SWE-bench predictions to {args.out}")
+    total = len(done) + solved
+    print(f"Wrote {total} predictions to {args.out} ({timed_out_count} timed out).")
 
 
 if __name__ == "__main__":

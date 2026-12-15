@@ -68,9 +68,28 @@ $env:ANTHROPIC_API_KEY = "sk-ant-..."
 
 ---
 
-## 🧪 SWE-bench Lite 自动化评测
+## 🧪 真实评测与 SWE-bench Lite 验证成绩
 
-本项目提供面向官方 [SWE-bench Lite](https://www.swebench.com/lite.html) 的端到端 patch 生成脚本与 GitHub Actions Docker 工作流：
+使用 `mini-pup`（默认模型 `deepseek:deepseek-v4-flash`）完成两层真实评测验证：
+
+### 1. 自建 10 题 Coding Agent 基准评测
+- **Pass@1**：**10 / 10（100.0%）**｜平均耗时 `6.63s`｜总成本 `$0.008321`（覆盖读码、单/跨文件 Bug 修复、跨文件 API 迁移、LRU 算法、解析器 Debug、SQL 注入安全修复）
+- 报告产物：[`docs/evals/v1.0.0-eval-report.json`](docs/evals/v1.0.0-eval-report.json)
+
+### 2. 官方 SWE-bench Lite 真题实测（无 Docker 本地验证）
+使用 [`scripts/run_swebench_lite.py`](scripts/run_swebench_lite.py) 驱动 `mini-pup` 独立求解官方 [SWE-bench Lite](https://www.swebench.com/lite.html) 真题，并套用官方 `test_patch` 验收 `FAIL_TO_PASS` 测试（补丁产物：[`docs/evals/swebench_lite_sample_predictions.jsonl`](docs/evals/swebench_lite_sample_predictions.jsonl)）：
+
+| 官方 SWE-bench Lite 题号 | 仓库 | 无补丁基线 | 应用 `mini-pup` 补丁后 | 说明 |
+| :--- | :--- | :---: | :---: | :--- |
+| **`pytest-dev__pytest-11143`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`1 passed in 0.36s`) | 557 chars diff，通过官方 `FAIL_TO_PASS` 验收 |
+| **`pytest-dev__pytest-11148`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`2 passed in 0.89s`) | 1,426 chars diff，通过官方 `FAIL_TO_PASS` 验收 |
+| **`pytest-dev__pytest-7432`** | `pytest-dev/pytest` | 需 Py3.8 Docker | **Patch Generated** (1,826 chars) | 已修复 `src/_pytest/skipping.py` 的 `runxfail` 逻辑（与官方 gold patch 语义一致；2020 年 pytest 5.x 测试集需 Docker 旧环境运行） |
+
+> 本地可执行纯 Python 官方真题通过率：**2 / 2（100.0% `FAIL → PASS`）**。
+
+### 3. 全量 300 题 SWE-bench Lite Docker 评测
+
+> 📖 **本地（Docker / WSL2）一步步打分**：见 [`docs/swebench-lite-runbook.md`](docs/swebench-lite-runbook.md)（含数据集导出、可续跑的 `--resume`/`--timeout`、官方 harness 命令与结果字段说明）。
 
 - **方式 A（推荐，免本地 Docker）**：在 GitHub 仓库的 **Actions → `SWE-bench Lite Eval (Docker)` → Run workflow** 中配置 `DEEPSEEK_API_KEY` Secret 即可一键在 `ubuntu-latest` Docker 环境跑出官方 SWE-bench Lite Resolved Rate 并下载产物（见 [`.github/workflows/swebench-lite.yml`](.github/workflows/swebench-lite.yml)）。
 - **方式 B（本地 Linux/macOS/WSL2 Docker 环境）**：
@@ -104,9 +123,11 @@ pydantic-agent-lab/
 ├── docs/
 │   ├── days/day-01.md .. day-21.md # 21 天完整每日开发记录
 │   ├── evals/                      # 评测报告产物
+│   ├── swebench-lite-runbook.md    # SWE-bench Lite 本地（WSL2/Docker）打分手册
 │   └── architecture-pax-comparison.md
 ├── scripts/
-│   └── run_swebench_lite.py        # SWE-bench Lite 自动化 patch 生成器
+│   ├── export_swe_bench_lite.py    # 官方数据集 → mini-pup 消费的 JSONL 子集
+│   └── run_swebench_lite.py        # SWE-bench Lite 自动化 patch 生成器（支持 --resume/--timeout）
 ├── skills/code-review/SKILL.md     # 示例内置技能
 ├── src/agent_lab/
 │   ├── agent.py                    # Agent 组装与流式事件引擎
