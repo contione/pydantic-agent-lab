@@ -9,13 +9,13 @@
 
 1. **异步流式执行层（`src/agent_lab/agent.py`）**：
    - 新增不可变数据类 `StreamTurnResult`（包含 `output`、`usage`、`elapsed_seconds`、`ttft_seconds`）。
-   - 新增 `async def ask_stream(...)`：基于 `async with agent.run_stream(prompt) as result:` 消费 `result.stream_text(debounce_by=0.05)`，记录首字延迟（TTFT），并通过 `on_text` 回调持续推送累积文本快照；流结束后调用 `await result.get_output()` 确保完整输出与 `result.usage` 统计准确落袋。
-2. **Rich `Live` 实时 Markdown 渲染与优雅中断（`src/agent_lab/cli.py`）**：
-   - 首字到达前显示 `rich.spinner.Spinner("dots", text="Thinking with ...")` 思考状态动画；
-   - 首字一到通过 `live.update(Markdown(text))` 无缝切换为实时 Markdown 流式渲染，采用 `vertical_overflow="ellipsis"` + `transient=True` 防止超屏重绘导致滚屏历史重复，流结束后再一次性输出完整 Markdown；
+   - 新增 `async def ask_stream(...)`：基于 `async with agent.run_stream(prompt) as result:` 消费 `result.stream_text(delta=True, debounce_by=None)`，记录首字延迟（TTFT），并通过 `on_delta` 回调逐块推送增量文本；流结束后调用 `await result.get_output()` 确保完整输出与 `result.usage` 统计准确落袋。
+2. **终端增量流式输出与优雅中断（`src/agent_lab/cli.py`）**：
+   - 首字到达前显示 `console.status("Thinking with ...")` 思考动画；
+   - 首字一到立即停止动画，逐块增量打印文本（`markup=False, highlight=False, soft_wrap=True`），彻底避免 Rich `Live` 在 Windows / IDE 内置终端中因光标回退失效导致的重复刷屏问题；
    - 底部统一输出统计信息：`model=... | time=...s | ttft=...s | requests=... | in=... | out=... | total=...`；
-   - 新增 `--stream / --no-stream` 开关（默认流式开启），满足管道脚本或调试对比需求；
-   - 捕获 `(KeyboardInterrupt, asyncio.CancelledError)`，按下 `Ctrl+C` 时保留已渲染内容并输出 `Interrupted by user.`，以 POSIX 标准退出码 `130` 优雅退出，不打印原始堆栈。
+   - 新增 `--stream / --no-stream` 开关（默认流式开启；`--no-stream` 使用 Rich `Markdown` 渲染完整结果）；
+   - 捕获 `(KeyboardInterrupt, asyncio.CancelledError)`，按下 `Ctrl+C` 时保留已输出内容并打印 `Interrupted by user.`，以 POSIX 标准退出码 `130` 优雅退出，不打印原始堆栈。
 3. **离线异步单测（`tests/test_day03_streaming.py`）**：
    - 使用 `pytest-asyncio` + `TestModel` 覆盖流式快照回调、TTFT/usage 记录、CLI 流式渲染、`--no-stream` 模式以及 `Ctrl+C` 中断返回退出码 `130`。
 
@@ -45,16 +45,13 @@ async with agent.run_stream(prompt) as result:
         └──► usage = result.usage   (property: requests / in / out / total)
 ```
 
-1. **`result.stream_text(delta=False, debounce_by=0.05)`**：
-   - `delta=False`（默认）每次 yield **到目前为止累积的完整字符串**，天然契合 `rich.live.Live` 刷新整块 `Markdown(text)`，不需要手动维护缓冲区或处理跨 chunk 的 Markdown 语法断裂。
-   - `debounce_by=0.05` 用于合并高频小 token，降低终端重绘开销与闪烁。
+1. **为什么最终选用 `result.stream_text(delta=True)` 增量输出，而不是 `Rich Live` 全量重绘？**
+   - 实测发现，在部分 IDE 内置终端 / Windows 终端中，Rich `Live` 依赖 ANSI 光标上移（cursor up）来擦除旧行并重绘整篇 `Markdown`；遇到宽字符（中文）、代码块整行换行或 `pydantic-ai` 启动 Banner 穿插时，光标行数计算容易偏移，导致每次刷新都把历史文本重复打印一遍。
+   - 改为 `stream_text(delta=True, debounce_by=None)` 后，只在首字前展示 `console.status(...)` 动画，首字到达立刻停止动画并逐 chunk 增量输出，**零光标回退、跨终端 100% 永不重复**。
 2. **`await result.get_output()` 与 `result.usage`**：
    - 流式迭代结束后调用 `await result.get_output()` 可确保底层流完整收尾并完成输出校验，随后访问 `result.usage` 属性拿到完整的 `input_tokens / output_tokens / total_tokens`。
-3. **Rich `Live(..., vertical_overflow="ellipsis", transient=True)`（实战防重绘坑）**：
-   - 如果设为 `vertical_overflow="visible"`，当流式输出行数超过终端可见高度时，ANSI 光标无法回退到已滚出顶部的历史行，每次 `live.update()` 都会把整篇内容重复再刷一遍。
-   - 正确做法：流式阶段用 `vertical_overflow="ellipsis"` + `transient=True` 将重绘严格限制在可见窗口内；流结束（或 `Ctrl+C` 中断）时擦除临时预览，再一次性 `console.print(Markdown(final_output))` 将完整内容干净地写入滚屏历史。
-4. **`Ctrl+C` 优雅中断（Exit Code `130`）**：
-   - 在 `asyncio.run(...)` 外层捕获 `(KeyboardInterrupt, asyncio.CancelledError)`，退出 `Live` 上下文会自动恢复终端光标并保留已流式输出的文本，最后通过 `typer.Exit(code=130)` 遵循 Unix SIGINT（`128 + 2`）约定退出。
+3. **`Ctrl+C` 优雅中断（Exit Code `130`）**：
+   - 在 `asyncio.run(...)` 外层捕获 `(KeyboardInterrupt, asyncio.CancelledError)`，`finally` 块自动停止 spinner，已流式输出的文本天然保留在屏幕上，最后通过 `typer.Exit(code=130)` 遵循 Unix SIGINT（`128 + 2`）约定退出。
 
 ---
 

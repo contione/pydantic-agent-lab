@@ -14,20 +14,19 @@ runner = CliRunner()
 
 
 @pytest.mark.asyncio
-async def test_ask_stream_emits_snapshots_and_records_metrics() -> None:
+async def test_ask_stream_emits_deltas_and_records_metrics() -> None:
     model = TestModel(custom_output_text="Streaming works great with pydantic-ai!")
-    snapshots: list[str] = []
+    chunks: list[str] = []
 
     turn = await ask_stream(
         "Tell me about streaming",
         model=model,
-        on_text=snapshots.append,
-        debounce_by=None,
+        on_delta=chunks.append,
     )
 
     assert turn.output == "Streaming works great with pydantic-ai!"
-    assert len(snapshots) >= 1
-    assert snapshots[-1] == turn.output
+    assert len(chunks) >= 1
+    assert "".join(chunks) == turn.output
     assert turn.usage.requests == 1
     assert turn.usage.total_tokens > 0
     assert turn.elapsed_seconds >= 0

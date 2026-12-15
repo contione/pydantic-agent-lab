@@ -11,10 +11,8 @@ import typer
 from dotenv import load_dotenv
 from pydantic_ai.usage import RunUsage
 from rich.console import Console
-from rich.live import Live
 from rich.markdown import Markdown
 from rich.panel import Panel
-from rich.spinner import Spinner
 from rich.table import Table
 
 from agent_lab import __version__
@@ -70,40 +68,33 @@ def _format_usage_footer(
 
 
 async def _run_streaming_ask(prompt: str, resolved: ResolvedModel) -> StreamTurnResult:
-    """Stream with a bounded Rich Live preview, then print the full Markdown once.
+    """Show a thinking spinner until first token, then stream incremental deltas cleanly."""
+    status = console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
+    status.start()
+    started_output = False
 
-    Using `vertical_overflow="ellipsis"` + `transient=True` prevents Rich Live from
-    duplicating scrollback lines when streamed output exceeds the terminal height.
-    """
-    spinner = Spinner("dots", text=f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
-    partial_text = ""
+    def _on_delta(chunk: str) -> None:
+        nonlocal started_output
+        if not started_output:
+            status.stop()
+            console.print()
+            started_output = True
+        console.print(chunk, end="", markup=False, highlight=False, soft_wrap=True)
 
-    def _on_text(text: str) -> None:
-        nonlocal partial_text
-        partial_text = text
-        live.update(Markdown(text))
-
-    console.print()
     try:
-        with Live(
-            spinner,
-            console=console,
-            refresh_per_second=12,
-            vertical_overflow="ellipsis",
-            transient=True,
-        ) as live:
-            turn = await ask_stream(
-                prompt,
-                model=resolved.model,
-                on_text=_on_text,
-            )
-    except (KeyboardInterrupt, asyncio.CancelledError):
-        if partial_text:
-            console.print(Markdown(partial_text))
-        raise
+        turn = await ask_stream(
+            prompt,
+            model=resolved.model,
+            on_delta=_on_delta,
+        )
+    finally:
+        status.stop()
 
-    if turn.output:
-        console.print(Markdown(turn.output))
+    if started_output:
+        console.print()
+    elif turn.output:
+        console.print()
+        console.print(turn.output, markup=False, highlight=False)
     return turn
 
 

@@ -42,24 +42,23 @@ async def ask_stream(
     prompt: str,
     *,
     model: Model | str,
-    on_text: Callable[[str], None] | None = None,
-    debounce_by: float | None = 0.05,
+    on_delta: Callable[[str], None] | None = None,
 ) -> StreamTurnResult:
-    """Run a single streamed turn, emitting cumulative text snapshots to `on_text`."""
+    """Run a single streamed turn, emitting incremental text chunks to `on_delta`."""
     agent = create_agent(model)
     start = time.perf_counter()
     ttft: float | None = None
 
     async with agent.run_stream(prompt) as result:
-        async for text in result.stream_text(debounce_by=debounce_by):
-            if ttft is None and text:
+        async for chunk in result.stream_text(delta=True, debounce_by=None):
+            if not chunk:
+                continue
+            if ttft is None:
                 ttft = time.perf_counter() - start
-            if on_text is not None:
-                on_text(text)
+            if on_delta is not None:
+                on_delta(chunk)
 
         final_output = await result.get_output()
-        if on_text is not None and final_output:
-            on_text(final_output)
         usage = result.usage
 
     elapsed = time.perf_counter() - start
