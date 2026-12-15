@@ -35,6 +35,12 @@ from agent_lab.repl import (
     run_chat_repl,
 )
 from agent_lab.storage import SessionStore
+from agent_lab.worktree import (
+    WorktreeSession,
+    create_worktree,
+    remove_worktree,
+    worktree_status_summary,
+)
 
 app = typer.Typer(
     name="mini-pup",
@@ -261,8 +267,8 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 17 — Dynamic Plugin Architecture[/bold green]\n"
-            "Next : [yellow]Day 18 — Git Worktree Isolation & Safe Sandbox[/yellow]\n"
+            "Stage: [bold green]Day 18 — Git Worktree Isolation & Safe Sandbox[/bold green]\n"
+            "Next : [yellow]Day 19 — Automated Eval Harness & SWE-bench Lite[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
@@ -405,6 +411,14 @@ def ask(
         Path | None,
         typer.Option("--workspace", "-w", help="Workspace root directory (defaults to CWD)."),
     ] = None,
+    worktree: Annotated[
+        bool,
+        typer.Option("--worktree", help="Run inside an isolated temporary Git worktree sandbox."),
+    ] = False,
+    keep_worktree: Annotated[
+        bool,
+        typer.Option("--keep-worktree", help="Keep the isolated worktree and branch after exit."),
+    ] = False,
     permission: Annotated[
         str,
         typer.Option(
@@ -439,9 +453,23 @@ def ask(
         console.print(f"[bold red]Config Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from None
 
+    wt_session: WorktreeSession | None = None
+    active_root = workspace or Path.cwd()
+    if worktree:
+        try:
+            wt_session = create_worktree(active_root)
+        except (ValueError, RuntimeError) as exc:
+            console.print(f"[bold red]Worktree Error:[/bold red] {exc}")
+            raise typer.Exit(code=1) from None
+        active_root = wt_session.worktree_path
+        console.print(
+            f"[cyan]Isolated worktree:[/cyan] {wt_session.worktree_path} "
+            f"[dim](branch {wt_session.branch_name})[/dim]"
+        )
+
     perm_mode: PermissionMode = permission  # type: ignore[assignment]
     deps = WorkspaceDeps(
-        workspace_root=workspace or Path.cwd(),
+        workspace_root=active_root,
         permission_mode=perm_mode,
         config=cfg,
         approval_handler=_cli_approval_handler,
@@ -477,6 +505,24 @@ def ask(
     except (KeyboardInterrupt, asyncio.CancelledError):
         console.print("\n[yellow]Interrupted by user.[/yellow]")
         raise typer.Exit(code=130) from None
+    finally:
+        if wt_session is not None:
+            summary = worktree_status_summary(wt_session)
+            console.print(
+                Panel(
+                    summary,
+                    title=f"Worktree Summary ({wt_session.branch_name})",
+                    border_style="cyan",
+                )
+            )
+            if keep_worktree:
+                console.print(
+                    f"[green]Kept worktree:[/green] {wt_session.worktree_path} "
+                    f"(branch `{wt_session.branch_name}`)"
+                )
+            else:
+                remove_worktree(wt_session, delete_branch=True)
+                console.print("[dim]Cleaned up isolated worktree (main repo untouched).[/dim]")
 
 
 @app.command()
