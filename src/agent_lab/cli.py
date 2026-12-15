@@ -26,7 +26,14 @@ from agent_lab.deps import PermissionMode, WorkspaceDeps
 from agent_lab.intent import classify_intent
 from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
 from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
-from agent_lab.repl import ChatSession, render_mcp_table, render_sessions_table, run_chat_repl
+from agent_lab.plugins import PluginManager
+from agent_lab.repl import (
+    ChatSession,
+    render_mcp_table,
+    render_plugins_table,
+    render_sessions_table,
+    run_chat_repl,
+)
 from agent_lab.storage import SessionStore
 
 app = typer.Typer(
@@ -209,6 +216,11 @@ async def _run_streaming_ask(
         if active_deps is not None
         else []
     )
+    plugin_capabilities = (
+        PluginManager(active_deps.workspace_root).active_capabilities()
+        if active_deps is not None
+        else []
+    )
 
     try:
         turn = await ask_stream(
@@ -216,6 +228,7 @@ async def _run_streaming_ask(
             model=resolved.model,
             deps=active_deps,
             message_history=message_history,
+            extra_capabilities=plugin_capabilities,
             extra_toolsets=mcp_toolsets,
             on_delta=_on_delta,
             on_tool_call=_on_tool_call,
@@ -248,13 +261,39 @@ def status() -> None:
     console.print(
         Panel.fit(
             f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 16 — Capability Refactor & Harness/Pax Architecture (Phase 3 Complete)[/bold green]\n"
-            "Next : [yellow]Day 17 — Dynamic Plugin Architecture[/yellow]\n"
+            "Stage: [bold green]Day 17 — Dynamic Plugin Architecture[/bold green]\n"
+            "Next : [yellow]Day 18 — Git Worktree Isolation & Safe Sandbox[/yellow]\n"
             "Plan : https://contione.github.io/pydantic-agent-lab/",
             title="🐶 Pydantic Agent Lab",
             border_style="cyan",
         )
     )
+
+
+@app.command()
+def plugins(
+    workspace: Annotated[
+        Path | None,
+        typer.Option("--workspace", "-w", help="Workspace root directory (defaults to CWD)."),
+    ] = None,
+    enable: Annotated[
+        str | None,
+        typer.Option("--enable", help="Enable a plugin by name."),
+    ] = None,
+    disable: Annotated[
+        str | None,
+        typer.Option("--disable", help="Disable a plugin by name."),
+    ] = None,
+) -> None:
+    """List or toggle dynamically discovered mini-pup plugins."""
+    manager = PluginManager(workspace or Path.cwd())
+    if enable:
+        manager.set_enabled(enable, enabled=True)
+        console.print(f"[green]Enabled plugin[/green] [cyan]{enable}[/cyan].")
+    if disable:
+        manager.set_enabled(disable, enabled=False)
+        console.print(f"[yellow]Disabled plugin[/yellow] [cyan]{disable}[/cyan].")
+    render_plugins_table(manager.discover(), console)
 
 
 @app.command()
