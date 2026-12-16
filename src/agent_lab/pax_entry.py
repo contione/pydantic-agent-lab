@@ -28,8 +28,20 @@ if TYPE_CHECKING:
 PAX_UI_PLUGINS: tuple[str, ...] = ("ask_user", "persistence", "diffs", "terminal_status")
 
 
+def _pax_is_full_access() -> bool:
+    """Return True when Pax's active `/permissions` setting is `full`."""
+    try:
+        from pydantic_ai_pax.config.settings_store import SettingsStore
+
+        return SettingsStore().load().permissions == "full"
+    except (ImportError, OSError, RuntimeError, ValueError):
+        return False
+
+
 def pax_approval_handler(action: str, detail: str) -> bool:
-    """Defer tool approval to Pax's native interactive picker instead of blocking stdin."""
+    """Honor Pax `/permissions full`, otherwise defer to Pax's interactive approval picker."""
+    if _pax_is_full_access():
+        return True
     raise ApprovalRequired(metadata={"action": action, "detail": detail})
 
 

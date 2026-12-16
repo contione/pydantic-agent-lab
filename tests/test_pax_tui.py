@@ -91,7 +91,11 @@ def test_cli_chat_rejects_invalid_ui_mode() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pax_approval_handler_defers_and_skips_when_approved(tmp_path: Path) -> None:
+async def test_pax_approval_handler_defers_and_skips_when_approved(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(pax_entry, "_pax_is_full_access", lambda: False)
     _, deps = pax_entry.build_pax_agent(
         workspace=tmp_path,
         permission="ask",
@@ -108,6 +112,13 @@ async def test_pax_approval_handler_defers_and_skips_when_approved(tmp_path: Pat
     with pytest.raises(ApprovalRequired):
         await run_shell(ctx_unapproved, "echo hi | findstr hi")
 
+    # Switching Pax `/permissions full` immediately allows execution without re-prompting
+    monkeypatch.setattr(pax_entry, "_pax_is_full_access", lambda: True)
+    full_out = await run_shell(ctx_unapproved, "echo full_access_ok")
+    assert "exit_code=0" in full_out
+    assert "full_access_ok" in full_out
+
+    monkeypatch.setattr(pax_entry, "_pax_is_full_access", lambda: False)
     ctx_approved = RunContext(
         deps=deps,
         model=TestModel(call_tools=[]),
