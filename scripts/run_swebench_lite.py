@@ -1,4 +1,4 @@
-"""Automated SWE-bench Lite patch generator for mini-pup.
+"""Automated SWE-bench Lite patch generator for contione.
 
 Usage:
     uv run python scripts/export_swe_bench_lite.py --out swe_bench_lite.jsonl
@@ -14,7 +14,7 @@ Then score `predictions.jsonl` with the official SWE-bench Docker harness:
         --dataset_name princeton-nlp/SWE-bench_Lite \
         --predictions_path docs/evals/swebench_predictions.jsonl \
         --max_workers 4 \
-        --run_id mini-pup-v1.0.0
+        --run_id contione-v1.0.1
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ TASK_PROMPT = (
 
 def _prediction_model_name(model_spec: str) -> str:
     """Build a filesystem-safe `model_name_or_path` for the official harness report."""
-    return f"mini-pup-{model_spec.replace(':', '-')}"
+    return f"contione-{model_spec.replace(':', '-')}"
 
 
 def _completed_instance_ids(out_path: Path) -> set[str]:
@@ -103,7 +103,7 @@ async def solve_instance(
 
 async def _main() -> None:
     load_dotenv()
-    parser = argparse.ArgumentParser(description="Generate SWE-bench Lite predictions with mini-pup.")
+    parser = argparse.ArgumentParser(description="Generate SWE-bench Lite predictions with contione.")
     parser.add_argument("--dataset", type=Path, required=True, help="Path to SWE-bench Lite JSONL.")
     parser.add_argument("--repos-dir", type=Path, required=True, help="Cache dir for cloned repos.")
     parser.add_argument("--model", default="deepseek:deepseek-v4-flash", help="Model spec.")
