@@ -3,53 +3,83 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>contione — Python Coding Agent 使用文档</title>
-  <meta name="description" content="contione: 基于 pydantic-ai 与 pydantic-ai-pax 构建的强类型 Python 终端 Coding Agent 使用文档与评测基准。" />
+  <title>contione — Next-Gen Python Coding Agent</title>
+  <meta name="description" content="contione: 基于 pydantic-ai 与 pydantic-ai-pax 构建的强类型 Python 终端 Coding Agent。官方 SWE-bench Lite Docker 9/10 (90%)。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #090d16;
-      --bg-elev: #0f1624;
-      --bg-card: #131c2e;
-      --border: rgba(148, 163, 184, 0.16);
-      --border-strong: rgba(148, 163, 184, 0.28);
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --accent-2: #a78bfa;
-      --pink: #f43f5e;
-      --green: #34d399;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --bg: #05070d;
+      --bg-2: #0a0f1a;
+      --surface: rgba(15, 23, 42, 0.62);
+      --surface-solid: #0d1424;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hi: rgba(255, 255, 255, 0.16);
+      --text: #f1f5f9;
+      --text-2: #94a3b8;
+      --text-3: #64748b;
+      --cyan: #38bdf8;
+      --purple: #a78bfa;
+      --magenta: #f43f8e;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
     body {
-      font-family: var(--sans);
-      background:
-        radial-gradient(900px 500px at 15% -10%, rgba(56, 189, 248, 0.12), transparent 60%),
-        radial-gradient(800px 460px at 85% 0%, rgba(167, 139, 250, 0.12), transparent 60%),
-        var(--bg);
+      font-family: var(--font-sans);
+      background-color: var(--bg);
       color: var(--text);
-      line-height: 1.65;
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
-    a { color: var(--accent); text-decoration: none; }
-    a:hover { text-decoration: underline; }
+    /* Ambient Mesh + Subtle Grid */
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse 85% 60% at 50% 0%, #000 35%, transparent 100%);
+    }
+    .bg-glow {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(900px 480px at 50% -120px, rgba(167, 139, 250, 0.22), transparent 65%),
+        radial-gradient(650px 380px at 20% 10%, rgba(56, 189, 248, 0.14), transparent 60%),
+        radial-gradient(650px 380px at 80% 10%, rgba(244, 63, 142, 0.12), transparent 60%);
+    }
 
-    /* Navbar */
-    .nav {
+    a { color: inherit; text-decoration: none; }
+
+    /* Floating Glass Navbar */
+    .nav-wrap {
       position: sticky;
-      top: 0;
-      z-index: 40;
-      backdrop-filter: blur(12px);
-      background: rgba(9, 13, 22, 0.82);
-      border-bottom: 1px solid var(--border);
+      top: 14px;
+      z-index: 50;
+      padding: 0 20px;
+      margin-bottom: 12px;
     }
-    .nav-inner {
-      max-width: 1120px;
+    .nav {
+      max-width: 1080px;
       margin: 0 auto;
-      padding: 14px 24px;
+      padding: 10px 18px;
+      border-radius: 16px;
+      background: rgba(9, 13, 24, 0.72);
+      backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--border-hi);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -59,350 +89,530 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      font-weight: 700;
+      font-weight: 800;
       font-size: 1.05rem;
-      color: #fff;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.03em;
     }
-    .brand-badge {
-      font-family: var(--mono);
-      font-size: 0.72rem;
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #f43f8e, #a78bfa, #38bdf8);
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 800;
+      color: #fff;
+      box-shadow: 0 0 18px rgba(167, 139, 250, 0.45);
+    }
+    .ver-pill {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
       padding: 2px 8px;
       border-radius: 999px;
-      background: rgba(56, 189, 248, 0.14);
-      border: 1px solid rgba(56, 189, 248, 0.35);
-      color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      color: var(--cyan);
+      font-weight: 600;
     }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 20px;
-      font-size: 0.9rem;
+      gap: 22px;
+      font-size: 0.87rem;
+      color: var(--text-2);
     }
-    .nav-links a { color: var(--muted); }
-    .nav-links a:hover { color: #fff; text-decoration: none; }
-    .nav-cta {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+    .nav-links a { transition: color 0.15s; }
+    .nav-links a:hover { color: #fff; }
+    .nav-actions { display: flex; align-items: center; gap: 8px; }
+    .nav-btn {
+      font-size: 0.82rem;
+      font-weight: 600;
       padding: 6px 12px;
-      border-radius: 8px;
-      border: 1px solid var(--border-strong);
-      background: var(--bg-card);
-      color: #fff !important;
-      font-size: 0.85rem;
-      font-weight: 500;
+      border-radius: 9px;
+      border: 1px solid var(--border-hi);
+      background: rgba(255, 255, 255, 0.04);
+      color: #fff;
+      transition: all 0.15s;
     }
-    .nav-cta:hover { border-color: var(--accent); }
+    .nav-btn:hover { border-color: var(--cyan); background: rgba(56, 189, 248, 0.1); }
+    .nav-btn.primary {
+      border: 0;
+      background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
+      box-shadow: 0 4px 16px rgba(14, 165, 233, 0.3);
+    }
 
-    /* Layout */
+    /* Container */
     .container {
-      max-width: 1120px;
+      max-width: 1080px;
       margin: 0 auto;
       padding: 0 24px;
     }
 
     /* Hero */
     .hero {
-      padding: 64px 0 44px;
-      display: grid;
-      grid-template-columns: 1.1fr 1fr;
-      gap: 36px;
-      align-items: center;
+      text-align: center;
+      padding: 64px 0 48px;
     }
-    .pill {
+    .hero-badge {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      padding: 4px 12px;
+      padding: 5px 14px;
       border-radius: 999px;
-      background: rgba(52, 211, 153, 0.1);
-      border: 1px solid rgba(52, 211, 153, 0.3);
-      color: var(--green);
-      margin-bottom: 18px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-hi);
+      font-size: 0.8rem;
+      color: var(--text-2);
+      margin-bottom: 24px;
     }
+    .hero-badge .pulse {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+    }
+    .hero-badge strong { color: #fff; font-weight: 600; }
+
     .hero h1 {
-      font-size: clamp(2.1rem, 4vw, 3.1rem);
-      line-height: 1.15;
-      letter-spacing: -0.03em;
+      font-size: clamp(2.6rem, 6vw, 4.3rem);
+      font-weight: 800;
+      letter-spacing: -0.045em;
+      line-height: 1.08;
+      margin-bottom: 20px;
       color: #fff;
-      margin-bottom: 16px;
     }
-    .hero h1 span {
-      background: linear-gradient(90deg, #f472b6, #a78bfa, #38bdf8);
+    .grad-text {
+      background: linear-gradient(95deg, #f472b6 0%, #a78bfa 45%, #38bdf8 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
     }
-    .hero p {
-      color: var(--muted);
-      font-size: 1.02rem;
-      margin-bottom: 24px;
-      max-width: 540px;
+    .hero-sub {
+      max-width: 660px;
+      margin: 0 auto 30px;
+      font-size: 1.08rem;
+      color: var(--text-2);
+      line-height: 1.7;
     }
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 22px;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 18px;
-      border-radius: 10px;
-      font-weight: 600;
-      font-size: 0.92rem;
-      transition: transform 0.15s ease, border-color 0.15s ease;
-    }
-    .btn:hover { text-decoration: none; transform: translateY(-1px); }
-    .btn-primary {
-      background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
-      color: #fff;
-      box-shadow: 0 8px 24px rgba(14, 165, 233, 0.25);
-    }
-    .btn-secondary {
-      background: var(--bg-card);
-      border: 1px solid var(--border-strong);
-      color: #e2e8f0;
-    }
-    .btn-secondary:hover { border-color: var(--accent); }
 
-    .hero-stats {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 24px;
-      padding-top: 16px;
-      border-top: 1px solid var(--border);
-    }
-    .stat-val { font-family: var(--mono); font-size: 1.2rem; font-weight: 700; color: #fff; }
-    .stat-label { font-size: 0.78rem; color: var(--muted); }
-
-    /* Terminal Banner Card */
-    .term {
-      background: #060910;
-      border: 1px solid var(--border-strong);
+    /* Install Command Pill */
+    .install-box {
+      max-width: 580px;
+      margin: 0 auto 18px;
+      background: rgba(10, 15, 28, 0.88);
+      border: 1px solid var(--border-hi);
       border-radius: 14px;
-      overflow: hidden;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      padding: 6px;
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
     }
-    .term-bar {
+    .install-tabs {
       display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 10px 14px;
-      background: #0d1320;
-      border-bottom: 1px solid var(--border);
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      color: var(--muted);
-    }
-    .dots { display: flex; gap: 6px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; }
-    .dot.r { background: #ef4444; }
-    .dot.y { background: #eab308; }
-    .dot.g { background: #22c55e; }
-    .term-body {
-      padding: 18px 18px 20px;
-      font-family: var(--mono);
-      font-size: 11px;
-      line-height: 1.25;
-      overflow-x: auto;
-    }
-    .ascii-row-1 { color: #f022d6; }
-    .ascii-row-2 { color: #a78bfa; }
-    .ascii-row-3 { color: #22d3ee; }
-    .term-meta {
-      margin-top: 14px;
-      font-size: 12px;
-      line-height: 1.6;
-      color: #94a3b8;
-    }
-    .term-prompt {
-      margin-top: 10px;
-      color: #e2e8f0;
-      font-size: 12px;
-    }
-    .term-prompt .caret { color: #f022d6; font-weight: 700; }
-
-    /* Sections */
-    section { padding: 44px 0; border-top: 1px solid var(--border); }
-    .section-head { margin-bottom: 24px; }
-    .section-kicker {
-      font-family: var(--mono);
-      font-size: 0.78rem;
-      color: var(--accent);
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      margin-bottom: 6px;
-    }
-    .section-head h2 {
-      font-size: 1.65rem;
-      color: #fff;
-      letter-spacing: -0.02em;
-      margin-bottom: 8px;
-    }
-    .section-head p { color: var(--muted); font-size: 0.96rem; }
-
-    /* Code Blocks + Copy */
-    .tabs {
-      display: inline-flex;
       gap: 4px;
-      padding: 4px;
-      border-radius: 10px;
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      margin-bottom: 14px;
+      padding: 4px 6px 8px;
+      border-bottom: 1px solid var(--border);
     }
-    .tab-btn {
+    .itab {
       background: transparent;
       border: 0;
-      color: var(--muted);
-      font-family: var(--mono);
-      font-size: 0.82rem;
-      padding: 6px 14px;
-      border-radius: 7px;
-      cursor: pointer;
-    }
-    .tab-btn.active {
-      background: var(--bg-card);
-      color: #fff;
-      border: 1px solid var(--border-strong);
-    }
-    .code-wrap {
-      position: relative;
-      background: #070b13;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 16px 18px;
-      overflow-x: auto;
-    }
-    pre {
-      font-family: var(--mono);
-      font-size: 0.86rem;
-      color: #e2e8f0;
-      line-height: 1.65;
-    }
-    .code-comment { color: #64748b; }
-    .copy-btn {
-      position: absolute;
-      top: 10px;
-      right: 10px;
-      background: var(--bg-card);
-      border: 1px solid var(--border-strong);
-      color: var(--muted);
-      font-family: var(--mono);
-      font-size: 0.74rem;
+      color: var(--text-3);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
       padding: 4px 10px;
       border-radius: 6px;
       cursor: pointer;
+      transition: all 0.15s;
     }
-    .copy-btn:hover { color: #fff; border-color: var(--accent); }
-
-    /* Screenshots */
-    .shots {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 20px;
+    .itab.active { background: rgba(255,255,255,0.08); color: #fff; }
+    .install-cmd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
     }
-    .shot-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      overflow: hidden;
-      transition: border-color 0.15s ease, transform 0.15s ease;
-    }
-    .shot-card:hover { border-color: var(--accent); transform: translateY(-2px); }
-    .shot-card img {
-      display: block;
-      width: 100%;
-      height: 280px;
-      object-fit: cover;
-      object-position: top left;
-      cursor: zoom-in;
-      background: #05070c;
-    }
-    .shot-caption {
-      padding: 14px 16px;
-      border-top: 1px solid var(--border);
-    }
-    .shot-caption h3 { font-size: 0.96rem; color: #fff; margin-bottom: 4px; }
-    .shot-caption p { font-size: 0.84rem; color: var(--muted); }
-
-    /* Tables */
-    .table-wrap {
+    .install-cmd code {
+      background: none;
+      padding: 0;
+      color: #e2e8f0;
+      white-space: nowrap;
       overflow-x: auto;
-      background: var(--bg-elev);
-      border: 1px solid var(--border);
-      border-radius: 12px;
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.88rem;
+    .install-cmd .prompt-sign { color: var(--magenta); margin-right: 8px; }
+    .copy-pill {
+      flex-shrink: 0;
+      border: 1px solid var(--border-hi);
+      background: rgba(255,255,255,0.06);
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s;
     }
-    th, td {
-      text-align: left;
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
+    .copy-pill:hover { border-color: var(--cyan); background: rgba(56,189,248,0.14); }
+
+    .hero-hint {
+      font-size: 0.8rem;
+      color: var(--text-3);
+      margin-bottom: 44px;
     }
-    th {
-      font-size: 0.78rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
-      background: rgba(255, 255, 255, 0.02);
-    }
-    tr:last-child td { border-bottom: 0; }
-    code {
-      font-family: var(--mono);
-      font-size: 0.84em;
-      background: rgba(148, 163, 184, 0.12);
+    .hero-hint code {
+      font-family: var(--font-mono);
+      color: var(--text-2);
+      background: rgba(255,255,255,0.05);
       padding: 2px 6px;
       border-radius: 5px;
-      color: #f8fafc;
-    }
-    .badge-pass {
-      display: inline-block;
-      font-family: var(--mono);
-      font-size: 0.75rem;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(52, 211, 153, 0.14);
-      color: var(--green);
-      border: 1px solid rgba(52, 211, 153, 0.35);
-      font-weight: 600;
     }
 
-    /* Cards Grid */
-    .grid-3 {
+    /* Cinematic Terminal Stage */
+    .terminal-stage {
+      max-width: 920px;
+      margin: 0 auto;
+      border-radius: 18px;
+      padding: 1px;
+      background: linear-gradient(145deg, rgba(244,63,142,0.45), rgba(167,139,250,0.35), rgba(56,189,248,0.45));
+      box-shadow:
+        0 30px 90px rgba(0, 0, 0, 0.75),
+        0 0 80px rgba(167, 139, 250, 0.14);
+      text-align: left;
+    }
+    .terminal-inner {
+      background: #060911;
+      border-radius: 17px;
+      overflow: hidden;
+    }
+    .term-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      background: rgba(255, 255, 255, 0.03);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-3);
+    }
+    .term-dots { display: flex; gap: 7px; }
+    .term-dots span { width: 11px; height: 11px; border-radius: 50%; }
+    .term-dots .d1 { background: #ff5f56; }
+    .term-dots .d2 { background: #ffbd2e; }
+    .term-dots .d3 { background: #27c93f; }
+
+    .term-content {
+      padding: 22px 24px 20px;
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      overflow-x: auto;
+    }
+    .ascii-art {
+      font-size: 10.5px;
+      line-height: 1.15;
+      margin-bottom: 14px;
+    }
+    .a1 { color: #f022d6; }
+    .a2 { color: #a78bfa; }
+    .a3 { color: #22d3ee; }
+    .t-dim { color: #64748b; }
+    .t-pink { color: #f472b6; }
+    .t-cyan { color: #38bdf8; }
+    .t-green { color: #34d399; }
+    .t-purple { color: #c084fc; }
+    .t-line { margin-top: 6px; }
+    .t-diff {
+      margin: 10px 0;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.025);
+      border-left: 2px solid var(--emerald);
+      font-size: 12px;
+    }
+    .t-diff .del { color: #fb7185; }
+    .t-diff .add { color: #34d399; }
+    .term-status {
+      margin-top: 14px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 11.5px;
+      color: #64748b;
+    }
+
+    /* Section Headings */
+    section { padding: 72px 0; }
+    .sec-head {
+      max-width: 680px;
+      margin-bottom: 36px;
+    }
+    .sec-tag {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--cyan);
+      margin-bottom: 10px;
+    }
+    .sec-head h2 {
+      font-size: clamp(1.75rem, 3.2vw, 2.35rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: #fff;
+      margin-bottom: 10px;
+    }
+    .sec-head p { color: var(--text-2); font-size: 1rem; }
+
+    /* Bento Grid Metrics */
+    .bento-metrics {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr 1fr;
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+    .bento-card {
+      position: relative;
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 26px;
+      overflow: hidden;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .bento-card:hover {
+      border-color: rgba(56, 189, 248, 0.4);
+      transform: translateY(-2px);
+    }
+    .bento-card.highlight {
+      background: linear-gradient(155deg, rgba(167, 139, 250, 0.14), rgba(15, 23, 42, 0.78) 65%);
+      border-color: rgba(167, 139, 250, 0.32);
+    }
+    .metric-label {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-2);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 10px;
+    }
+    .metric-big {
+      font-family: var(--font-mono);
+      font-size: 2.8rem;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      margin-bottom: 10px;
+    }
+    .metric-sub { font-size: 0.88rem; color: var(--text-2); margin-bottom: 16px; }
+    .bar-track {
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #f43f8e, #a78bfa, #38bdf8);
+    }
+    .bar-fill.green { background: linear-gradient(90deg, #10b981, #34d399); }
+    .metric-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 14px;
+      font-size: 0.82rem;
+      color: var(--cyan);
+      font-weight: 500;
+    }
+    .metric-link:hover { text-decoration: underline; }
+
+    /* Interactive Screenshot Showcase */
+    .showcase-shell {
+      background: var(--surface);
+      border: 1px solid var(--border-hi);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+    }
+    .showcase-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 14px 20px;
+      background: rgba(255, 255, 255, 0.025);
+      border-bottom: 1px solid var(--border);
+    }
+    .stabs-left { display: flex; gap: 8px; }
+    .stab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-2);
+      font-size: 0.86rem;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .stab.active {
+      background: rgba(56, 189, 248, 0.12);
+      border-color: rgba(56, 189, 248, 0.35);
+      color: #fff;
+    }
+    .showcase-frame {
+      position: relative;
+      background: #04060b;
+      padding: 16px;
+    }
+    .showcase-frame img {
+      display: block;
+      width: 100%;
+      max-height: 520px;
+      object-fit: contain;
+      border-radius: 12px;
+      cursor: zoom-in;
+    }
+    .showcase-caption {
+      padding: 16px 22px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 0.88rem;
+      color: var(--text-2);
+    }
+
+    /* Capability Bento Grid */
+    .cap-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 16px;
     }
-    .card {
-      background: var(--bg-card);
+    .cap-card {
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
+      border-radius: 16px;
+      padding: 22px;
+      transition: border-color 0.2s, transform 0.2s;
     }
-    .card h3 {
-      font-family: var(--mono);
+    .cap-card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+    .cap-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.1);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      display: grid;
+      place-items: center;
+      color: var(--cyan);
+      margin-bottom: 14px;
+      font-family: var(--font-mono);
       font-size: 0.9rem;
-      color: var(--accent);
+      font-weight: 700;
+    }
+    .cap-card h3 {
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      color: #fff;
       margin-bottom: 8px;
     }
-    .card p { font-size: 0.86rem; color: var(--muted); }
+    .cap-card p { font-size: 0.86rem; color: var(--text-2); margin-bottom: 12px; }
+    .cap-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .cap-tag {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-2);
+    }
+
+    /* CLI Command List */
+    .cli-list {
+      display: grid;
+      gap: 10px;
+    }
+    .cli-row {
+      display: grid;
+      grid-template-columns: 1.15fr 1.35fr auto;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      transition: border-color 0.15s;
+    }
+    .cli-row:hover { border-color: var(--border-hi); }
+    .cli-cmd {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      color: var(--cyan);
+      word-break: break-all;
+    }
+    .cli-desc { font-size: 0.88rem; color: var(--text-2); }
+
+    /* Provider Strip */
+    .provider-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .prov-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .prov-name { font-weight: 700; font-size: 0.92rem; color: #fff; margin-bottom: 6px; }
+    .prov-spec {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--purple);
+      word-break: break-all;
+      margin-bottom: 8px;
+    }
+    .prov-env { font-family: var(--font-mono); font-size: 0.72rem; color: var(--text-3); }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 36px 0 56px;
+      margin-top: 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.86rem;
+      color: var(--text-3);
+    }
+    .footer-links { display: flex; gap: 20px; flex-wrap: wrap; }
+    .footer-links a { color: var(--text-2); }
+    .footer-links a:hover { color: #fff; }
 
     /* Lightbox */
     .lightbox {
       position: fixed;
       inset: 0;
       z-index: 100;
-      background: rgba(2, 6, 14, 0.9);
+      background: rgba(2, 4, 10, 0.92);
+      backdrop-filter: blur(8px);
       display: none;
       align-items: center;
       justify-content: center;
@@ -411,414 +621,351 @@
     }
     .lightbox.open { display: flex; }
     .lightbox img {
-      max-width: 95vw;
-      max-height: 90vh;
-      border-radius: 12px;
-      border: 1px solid var(--border-strong);
-      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.7);
+      max-width: 96vw;
+      max-height: 92vh;
+      border-radius: 14px;
+      border: 1px solid var(--border-hi);
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.85);
     }
 
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 28px 0 48px;
-      color: var(--muted);
-      font-size: 0.86rem;
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-
-    @media (max-width: 880px) {
-      .hero { grid-template-columns: 1fr; padding-top: 36px; }
-      .shots, .grid-3 { grid-template-columns: 1fr; }
-      .nav-links a:not(.nav-cta) { display: none; }
+    @media (max-width: 900px) {
+      .bento-metrics, .cap-grid, .provider-grid { grid-template-columns: 1fr; }
+      .cli-row { grid-template-columns: 1fr; gap: 8px; }
+      .nav-links { display: none; }
     }
   </style>
 </head>
 <body>
+  <div class="bg-grid"></div>
+  <div class="bg-glow"></div>
 
-  <header class="nav">
-    <div class="nav-inner">
-      <div class="brand">
-        contione <span class="brand-badge">v1.0.2</span>
-      </div>
+  <!-- Navbar -->
+  <div class="nav-wrap">
+    <header class="nav">
+      <a class="brand" href="#">
+        <span class="brand-mark">C</span>
+        <span>contione</span>
+        <span class="ver-pill">v1.0.2</span>
+      </a>
       <nav class="nav-links">
-        <a href="#quickstart">快速开始</a>
-        <a href="#screenshots">界面截图</a>
-        <a href="#cli">命令参考</a>
-        <a href="#providers">多模型配置</a>
-        <a href="#benchmarks">评测成绩</a>
-        <a href="#architecture">核心架构</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#showcase">TUI 截图</a>
+        <a href="#capabilities">核心架构</a>
+        <a href="#cli">命令手册</a>
+        <a href="#providers">多模型</a>
         <a href="roadmap.html">21 天打卡看板</a>
-        <a class="nav-cta" href="https://pypi.org/project/contione/" target="_blank" rel="noreferrer">PyPI</a>
-        <a class="nav-cta" href="https://github.com/contione/pydantic-agent-lab" target="_blank" rel="noreferrer">GitHub</a>
       </nav>
-    </div>
-  </header>
+      <div class="nav-actions">
+        <a class="nav-btn" href="https://pypi.org/project/contione/" target="_blank" rel="noreferrer">PyPI</a>
+        <a class="nav-btn primary" href="https://github.com/contione/pydantic-agent-lab" target="_blank" rel="noreferrer">GitHub ↗</a>
+      </div>
+    </header>
+  </div>
 
   <main class="container">
     <!-- Hero -->
-    <section class="hero" style="border-top: 0;">
-      <div>
-        <div class="pill">PyPI Ready · uvx contione · MIT License</div>
-        <h1><span>contione</span><br />强类型终端 Coding Agent</h1>
-        <p>
-          基于 <code>pydantic-ai</code> v2 与 <code>pydantic-ai-pax</code> 构建，仅 ~5,000 行 Python。
-          开箱即享流式终端 TUI、精准 Diff 编辑、HITL 审批、MCP、Skills、Subagents、Worktree 沙箱与自动化 SWE-bench Lite 评测。
-        </p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="#quickstart">30 秒快速上手</a>
-          <a class="btn btn-secondary" href="#benchmarks">查看 SWE-bench 成绩</a>
-          <a class="btn btn-secondary" href="https://github.com/contione/pydantic-agent-lab" target="_blank" rel="noreferrer">查看源码</a>
-        </div>
-        <div class="hero-stats">
-          <div>
-            <div class="stat-val">9 / 10 (90%)</div>
-            <div class="stat-label">SWE-bench Lite Docker</div>
-          </div>
-          <div>
-            <div class="stat-val">10 / 10</div>
-            <div class="stat-label">内置 10 题 Eval Pass@1</div>
-          </div>
-          <div>
-            <div class="stat-val">~5,038 LOC</div>
-            <div class="stat-label">27 模块 · 0 type: ignore</div>
-          </div>
-        </div>
+    <section class="hero">
+      <div class="hero-badge">
+        <span class="pulse"></span>
+        <span><strong>contione v1.0.2</strong> 已发布 PyPI · SWE-bench Lite Docker <strong>9/10 (90%)</strong></span>
       </div>
 
-      <div class="term" aria-label="contione terminal preview">
-        <div class="term-bar">
-          <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
-          <span>contione — Pax Streaming TUI</span>
-          <span>v1.0.2</span>
+      <h1>为工程师打造的<br /><span class="grad-text">极简强类型 Coding Agent</span></h1>
+
+      <p class="hero-sub">
+        基于 <strong>pydantic-ai v2</strong> 与 <strong>pydantic-ai-pax</strong> 构建，核心仅 ~5,000 行纯 Python。
+        支持任意主流大模型与私有网关，开箱即享流式终端 TUI、精准 Diff 编辑、MCP、Skills、并行 Subagents 与 Docker 评测闭环。
+      </p>
+
+      <!-- Install Command Pill -->
+      <div class="install-box">
+        <div class="install-tabs">
+          <button class="itab active" onclick="setInstall('uvx', this)">uvx 即跑</button>
+          <button class="itab" onclick="setInstall('tool', this)">全局安装</button>
+          <button class="itab" onclick="setInstall('cn', this)">国内源兜底</button>
         </div>
-        <div class="term-body">
-<pre style="font-size: 9.2px; line-height: 1.15;"><span class="ascii-row-1"> ██████╗ ██████╗ ███╗   ██╗████████╗██╗ ██████╗ ███╗   ██╗███████╗
+        <div class="install-cmd">
+          <code><span class="prompt-sign">$</span><span id="install-text">uvx contione</span></code>
+          <button class="copy-pill" onclick="copyText(document.getElementById('install-text').innerText, this)">Copy</button>
+        </div>
+      </div>
+      <div class="hero-hint">
+        默认模型 <code>deepseek:deepseek-v4-flash</code> · 运行前设置 <code>DEEPSEEK_API_KEY</code>（支持 OpenAI / Anthropic / Moonshot / 自定义网关）
+      </div>
+
+      <!-- Cinematic Terminal Stage -->
+      <div class="terminal-stage">
+        <div class="terminal-inner">
+          <div class="term-header">
+            <div class="term-dots"><span class="d1"></span><span class="d2"></span><span class="d3"></span></div>
+            <span>contione — zsh · 120×36</span>
+            <span>Pax Streaming TUI</span>
+          </div>
+          <div class="term-content">
+<pre class="ascii-art"><span class="a1"> ██████╗ ██████╗ ███╗   ██╗████████╗██╗ ██████╗ ███╗   ██╗███████╗
 ██╔════╝██╔═══██╗████╗  ██║╚══██╔══╝██║██╔═══██╗████╗  ██║██╔════╝</span>
-<span class="ascii-row-2">██║     ██║   ██║██╔██╗ ██║   ██║   ██║██║   ██║██╔██╗ ██║█████╗  
+<span class="a2">██║     ██║   ██║██╔██╗ ██║   ██║   ██║██║   ██║██╔██╗ ██║█████╗  
 ██║     ██║   ██║██║╚██╗██║   ██║   ██║██║   ██║██║╚██╗██║██╔══╝  </span>
-<span class="ascii-row-3">╚██████╗╚██████╔╝██║ ╚████║   ██║   ██║╚██████╔╝██║ ╚████║███████╗
+<span class="a3">╚██████╗╚██████╔╝██║ ╚████║   ██║   ██║╚██████╔╝██║ ╚████║███████╗
  ╚═════╝ ╚═════╝ ╚═╝  ╚═══╝   ╚═╝   ╚═╝ ╚═════╝ ╚═╝  ╚═══╝╚══════╝</span></pre>
-          <div class="term-meta">
-            /new starts a session; /resume restores one; /exit quits.<br />
-            Esc or Ctrl+C interrupts a turn.
+            <div class="t-dim">/new starts a session · /resume restores one · /exit quits · Esc interrupts a turn</div>
+            <div class="t-line"><span class="t-pink">❯</span> 修复 billing/invoice.py 免税标志未生效的 Bug 并补齐单测</div>
+            <div class="t-line"><span class="t-purple">• Explored</span> 3 files <span class="t-dim">· ctrl+o to expand</span></div>
+            <div class="t-line"><span class="t-purple">• edit_file</span> <span class="t-cyan">path="billing/invoice.py"</span></div>
+            <div class="t-diff">
+              <div class="del">- tax = round(discounted * tax_pct / 100)</div>
+              <div class="add">+ tax = 0 if tax_exempt else round(discounted * tax_pct / 100)</div>
+            </div>
+            <div class="t-line"><span class="t-purple">• run_shell</span> <span class="t-dim">command="pytest -q"</span> → <span class="t-green">✓ 12 passed in 0.41s</span></div>
+            <div class="term-status">
+              <span>deepseek-v4-flash · auto mode · context: 14k/1m</span>
+              <span class="t-green">Done in 4.2s · $0.0007</span>
+            </div>
           </div>
-          <div class="term-prompt"><span class="caret">❯</span> 帮我分析当前仓库架构并修复测试失败的模块</div>
         </div>
       </div>
     </section>
 
-    <!-- Quick Start -->
-    <section id="quickstart">
-      <div class="section-head">
-        <div class="section-kicker">Quick Start</div>
-        <h2>安装与启动</h2>
-        <p>默认使用 <code>deepseek:deepseek-v4-flash</code>，支持 <code>uvx</code> 零安装即跑或全局安装。</p>
+    <!-- Benchmarks Bento -->
+    <section id="benchmarks">
+      <div class="sec-head">
+        <span class="sec-tag">Verified Benchmarks</span>
+        <h2>真实 Docker 评测成绩，全程开源可复现</h2>
+        <p>均使用 <code>deepseek:deepseek-v4-flash</code> 实测，无答案泄露，官方日志与补丁产物全部归档在仓库中。</p>
       </div>
 
-      <div class="tabs" role="tablist">
-        <button class="tab-btn active" onclick="switchTab('ps', this)">PowerShell (Windows)</button>
-        <button class="tab-btn" onclick="switchTab('sh', this)">Bash / Zsh (macOS / Linux)</button>
-      </div>
+      <div class="bento-metrics">
+        <div class="bento-card highlight">
+          <div class="metric-label">SWE-bench Lite · Official Docker Harness</div>
+          <div class="metric-big grad-text">90.0%</div>
+          <div class="metric-sub">前 10 道官方真题（Astropy ×6, Django ×4）解决 <strong>9 / 10</strong>，0 空补丁、0 容器错误。</div>
+          <div class="bar-track"><div class="bar-fill" style="width: 90%;"></div></div>
+          <a class="metric-link" href="https://github.com/contione/pydantic-agent-lab/actions/runs/49823349622" target="_blank" rel="noreferrer">
+            查看 GitHub Actions Run #49823349622 ↗
+          </a>
+        </div>
 
-      <div id="tab-ps" class="code-wrap">
-        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
-        <pre><span class="code-comment"># 1. 配置 API Key（默认 DeepSeek）</span>
-$env:DEEPSEEK_API_KEY = "sk-..."
+        <div class="bento-card">
+          <div class="metric-label">Built-in 10-Task Eval</div>
+          <div class="metric-big" style="color: var(--emerald);">100%</div>
+          <div class="metric-sub">10 / 10 Pass@1 · 平均耗时 <strong>6.63s</strong> · 10 题总成本仅 <strong>$0.0083</strong>。</div>
+          <div class="bar-track"><div class="bar-fill green" style="width: 100%;"></div></div>
+          <a class="metric-link" href="evals/v1.0.0-eval-report.json">查看 JSON 报告 →</a>
+        </div>
 
-<span class="code-comment"># 2. 临时即跑（不污染全局环境）</span>
-uvx contione
-
-<span class="code-comment"># 3. 或全局安装，装完在任意项目目录直接敲 contione</span>
-uv tool install contione
-contione
-
-<span class="code-comment"># 国内镜像未同步新包时，可追加一次官方源兜底：</span>
-uv tool install --index https://pypi.org/simple contione</pre>
-      </div>
-
-      <div id="tab-sh" class="code-wrap" style="display:none;">
-        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
-        <pre><span class="code-comment"># 1. 配置 API Key（默认 DeepSeek）</span>
-export DEEPSEEK_API_KEY="sk-..."
-
-<span class="code-comment"># 2. 临时即跑</span>
-uvx contione
-
-<span class="code-comment"># 3. 或全局安装，任意目录直接运行</span>
-uv tool install contione
-contione</pre>
+        <div class="bento-card">
+          <div class="metric-label">Codebase Footprint</div>
+          <div class="metric-big" style="color: #fff;">5,038</div>
+          <div class="metric-sub">核心仅 27 个 Python 模块 · <strong>0 个 <code>type: ignore</code></strong> · 85 单测 84% 覆盖率。</div>
+          <div class="bar-track"><div class="bar-fill" style="width: 84%;"></div></div>
+          <a class="metric-link" href="https://github.com/contione/pydantic-agent-lab/tree/main/src/agent_lab" target="_blank" rel="noreferrer">浏览核心源码 ↗</a>
+        </div>
       </div>
     </section>
 
-    <!-- Screenshots -->
-    <section id="screenshots">
-      <div class="section-head">
-        <div class="section-kicker">Screenshots</div>
-        <h2>真实运行界面截图</h2>
-        <p>点击任意截图可放大查看真实终端渲染效果（内置 <code>pydantic-ai-pax</code> 流式渲染、工具折叠、底部状态栏与费用统计）。</p>
+    <!-- Live Screenshots Showcase -->
+    <section id="showcase">
+      <div class="sec-head">
+        <span class="sec-tag">Real Terminal UI</span>
+        <h2>真实运行界面</h2>
+        <p>复用 <code>pydantic-ai-pax</code> 能力感知终端引擎，保留原生滚屏与鼠标复制，点击图片可全屏放大。</p>
       </div>
 
-      <div class="shots">
-        <div class="shot-card">
-          <img src="assets/tui-live-session.png" alt="contione Pax TUI 多步工具调用与思考过程" onclick="openLightbox(this.src)" />
-          <div class="shot-caption">
-            <h3>多步工具调用、思考流与底部状态栏</h3>
-            <p>实时展示 <code>Explored N files</code>、<code>Thinking</code>、<code>run_shell</code> 执行状态，底部常驻模型名、工作区、Context 占用与实时费用。</p>
+      <div class="showcase-shell">
+        <div class="showcase-tabs">
+          <div class="stabs-left">
+            <button class="stab active" onclick="setShot(0, this)">多步工具调用 &amp; 底部状态栏</button>
+            <button class="stab" onclick="setShot(1, this)">结构化 Markdown 表格输出</button>
           </div>
+          <span style="font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-3);">Click image to zoom</span>
         </div>
+        <div class="showcase-frame">
+          <img id="showcase-img" src="assets/tui-live-session.png" alt="contione live TUI" onclick="openLightbox(this.src)" />
+        </div>
+        <div class="showcase-caption">
+          <span id="showcase-desc">实时流式呈现 Thinking、文件探索折叠（ctrl+o 展开）、Shell 执行状态、Context 占用与美元费用。</span>
+          <span style="font-family: var(--font-mono); font-size: 0.78rem; color: var(--cyan);">pydantic-ai-pax 0.81.0</span>
+        </div>
+      </div>
+    </section>
 
-        <div class="shot-card">
-          <img src="assets/tui-markdown-report.jpg" alt="contione 终端 Markdown 表格与代码审查输出" onclick="openLightbox(this.src)" />
-          <div class="shot-caption">
-            <h3>结构化 Markdown 表格与审查建议输出</h3>
-            <p>原生终端 Markdown 渲染，表格、高亮代码、优先级列表清晰呈现，不刷屏、不丢滚动历史。</p>
-          </div>
+    <!-- 6 Capabilities -->
+    <section id="capabilities">
+      <div class="sec-head">
+        <span class="sec-tag">Modular Architecture</span>
+        <h2>6 个原生 AbstractCapability 组合架构</h2>
+        <p>严格遵循 Framework-first，终端 TUI、单轮 CLI、SSE Web UI 与 Eval 共享同一个强类型 <code>Agent[WorkspaceDeps, str]</code>。</p>
+      </div>
+
+      <div class="cap-grid">
+        <div class="cap-card">
+          <div class="cap-icon">01</div>
+          <h3>WorkspaceRulesCapability</h3>
+          <p>向上递归发现 <code>AGENTS.md</code> 项目规范，自动注入运行时上下文与技能目录。</p>
+          <div class="cap-tags"><span class="cap-tag">AGENTS.md</span><span class="cap-tag">Dynamic Instructions</span></div>
+        </div>
+        <div class="cap-card">
+          <div class="cap-icon">02</div>
+          <h3>ReadonlyFilesystemCapability</h3>
+          <p>安全读取目录树、分段读文件与正则搜索，内置工作区路径穿越拦截。</p>
+          <div class="cap-tags"><span class="cap-tag">list_dir</span><span class="cap-tag">read_file</span><span class="cap-tag">grep_search</span></div>
+        </div>
+        <div class="cap-card">
+          <div class="cap-icon">03</div>
+          <h3>WriteFilesystemCapability</h3>
+          <p>精确 search/replace 唯一性校验，拒绝模糊误改，实时输出彩色 unified diff。</p>
+          <div class="cap-tags"><span class="cap-tag">write_file</span><span class="cap-tag">edit_file</span><span class="cap-tag">unified_diff</span></div>
+        </div>
+        <div class="cap-card">
+          <div class="cap-icon">04</div>
+          <h3>ShellCapability</h3>
+          <p>异步执行命令，危险命令分级 + 超时自动回收 + 原生 <code>ApprovalRequired</code> 交互审批。</p>
+          <div class="cap-tags"><span class="cap-tag">run_shell</span><span class="cap-tag">HITL Picker</span></div>
+        </div>
+        <div class="cap-card">
+          <div class="cap-icon">05</div>
+          <h3>SkillsCapability</h3>
+          <p>YAML frontmatter 索引发现，按需渐进式加载 <code>SKILL.md</code> 专业工作流。</p>
+          <div class="cap-tags"><span class="cap-tag">SKILL.md</span><span class="cap-tag">load_skill</span></div>
+        </div>
+        <div class="cap-card">
+          <div class="cap-icon">06</div>
+          <h3>SubagentsCapability</h3>
+          <p>隔离只读 Research Subagent，支持 <code>asyncio.gather</code> 并行调研与 Token 汇总。</p>
+          <div class="cap-tags"><span class="cap-tag">delegate_task</span><span class="cap-tag">parallel</span></div>
         </div>
       </div>
     </section>
 
     <!-- CLI Reference -->
     <section id="cli">
-      <div class="section-head">
-        <div class="section-kicker">CLI Reference</div>
-        <h2>常用命令速查</h2>
-        <p>直接敲 <code>contione</code> 默认进入交互式 TUI，也支持单轮执行、隔离 Worktree 沙箱、Web UI、OTel 追踪与自动化评测。</p>
+      <div class="sec-head">
+        <span class="sec-tag">CLI Reference</span>
+        <h2>开箱即用的命令体系</h2>
+        <p>点击任意命令右侧即可一键复制。</p>
       </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>使用场景</th>
-              <th>命令</th>
-              <th>说明</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>启动交互式 TUI（默认）</td>
-              <td><code>contione</code></td>
-              <td>无子命令直接进入官方 Pax 流式 TUI（支持 <code>/</code> 补全、<code>ApprovalRequired</code> 选择器、<code>Esc</code> 中断）</td>
-            </tr>
-            <tr>
-              <td>恢复历史会话</td>
-              <td><code>contione chat --resume</code></td>
-              <td>恢复持久化会话（加 <code>--ui classic</code> 可切换轻量管道 REPL）</td>
-            </tr>
-            <tr>
-              <td>单轮执行任务</td>
-              <td><code>contione ask "解释 agent.py 架构"</code></td>
-              <td>非交互单轮流式回答，支持多步文件/搜索/编辑/Shell 工具调用</td>
-            </tr>
-            <tr>
-              <td>沙箱改代码 + 链路追踪</td>
-              <td><code>contione ask "修复 bug" --worktree --trace</code></td>
-              <td><code>--worktree</code> 在临时 Git Worktree 隔离修改；<code>--trace</code> 输出 OpenTelemetry Span 树</td>
-            </tr>
-            <tr>
-              <td>启动本地 Web UI</td>
-              <td><code>contione web --port 8765</code></td>
-              <td>基于 Starlette + SSE 的轻量本地网页流式对话界面</td>
-            </tr>
-            <tr>
-              <td>挂载到官方 Pax Web</td>
-              <td><code>pax --agent agent_lab.pax_entry:build_agent --web</code></td>
-              <td>通过 BYOA 接口直接在官方 Pax Web 端驱动 <code>contione</code></td>
-            </tr>
-            <tr>
-              <td>运行 10 题自动化评测</td>
-              <td><code>contione eval -m deepseek:deepseek-v4-flash</code></td>
-              <td>隔离目录运行 10 题 Coding Benchmark，输出 Pass@1 / 延迟 / 成本报告</td>
-            </tr>
-            <tr>
-              <td>意图结构化分类</td>
-              <td><code>contione classify "重构 config.py" --json</code></td>
-              <td>输出强类型 Pydantic <code>CodeIntent</code> JSON</td>
-            </tr>
-            <tr>
-              <td>查看状态与扩展</td>
-              <td><code>contione status | models | sessions | mcp | plugins</code></td>
-              <td>检查版本、已配置模型、会话记录、MCP Server 与动态插件</td>
-            </tr>
-          </tbody>
-        </table>
+      <div class="cli-list">
+        <div class="cli-row">
+          <div class="cli-cmd">contione</div>
+          <div class="cli-desc">直接启动官方 Pax 流式终端 TUI（带 `/` 补全、底部状态栏与交互审批）</div>
+          <button class="copy-pill" onclick="copyText('contione', this)">Copy</button>
+        </div>
+        <div class="cli-row">
+          <div class="cli-cmd">contione chat --resume</div>
+          <div class="cli-desc">恢复已保存的 SQLite 会话历史（加 <code>--ui classic</code> 切换轻量管道 REPL）</div>
+          <button class="copy-pill" onclick="copyText('contione chat --resume', this)">Copy</button>
+        </div>
+        <div class="cli-row">
+          <div class="cli-cmd">contione ask "修复 calc.py 的 bug" --worktree --trace</div>
+          <div class="cli-desc">单轮执行 + Git Worktree 隔离沙箱 + 打印 OpenTelemetry Span 追踪树</div>
+          <button class="copy-pill" onclick="copyText('contione ask \"修复 calc.py 的 bug\" --worktree --trace', this)">Copy</button>
+        </div>
+        <div class="cli-row">
+          <div class="cli-cmd">contione web --port 8765</div>
+          <div class="cli-desc">启动轻量本地 Starlette + SSE 网页流式对话界面</div>
+          <button class="copy-pill" onclick="copyText('contione web --port 8765', this)">Copy</button>
+        </div>
+        <div class="cli-row">
+          <div class="cli-cmd">contione eval -m deepseek:deepseek-v4-flash</div>
+          <div class="cli-desc">运行内置 10 题 Coding Benchmark，输出 Pass@1 / 延迟 / 成本报告</div>
+          <button class="copy-pill" onclick="copyText('contione eval -m deepseek:deepseek-v4-flash', this)">Copy</button>
+        </div>
+        <div class="cli-row">
+          <div class="cli-cmd">pax --agent agent_lab.pax_entry:build_agent --web</div>
+          <div class="cli-desc">通过 BYOA 协议挂载到官方 Pax CLI / Web UI</div>
+          <button class="copy-pill" onclick="copyText('pax --agent agent_lab.pax_entry:build_agent --web', this)">Copy</button>
+        </div>
       </div>
     </section>
 
-    <!-- Providers -->
+    <!-- Multi-Provider -->
     <section id="providers">
-      <div class="section-head">
-        <div class="section-kicker">Multi-Provider</div>
-        <h2>多模型切换与自动降级</h2>
-        <p>底层直接委托 <code>pydantic_ai.models.infer_model()</code>，通过 <code>-m provider:model_id</code> 随时切换模型，或用 <code>chain:</code> 配置高可用自动降级链。</p>
+      <div class="sec-head">
+        <span class="sec-tag">Model Agnostic</span>
+        <h2>多模型无缝切换与自动降级</h2>
+        <p>不被单家厂商锁死，支持通过 <code>-m</code> 指定任意模型或 <code>chain:</code> 自动降级链。</p>
       </div>
 
-      <div class="table-wrap" style="margin-bottom: 18px;">
-        <table>
-          <thead>
-            <tr>
-              <th>Provider</th>
-              <th><code>-m</code> 参数示例</th>
-              <th>环境变量</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>DeepSeek</strong>（默认）</td>
-              <td><code>deepseek:deepseek-v4-flash</code></td>
-              <td><code>DEEPSEEK_API_KEY</code></td>
-            </tr>
-            <tr>
-              <td><strong>OpenAI</strong></td>
-              <td><code>openai:gpt-4.1-mini</code> / <code>openai-chat:gpt-4.1-mini</code></td>
-              <td><code>OPENAI_API_KEY</code></td>
-            </tr>
-            <tr>
-              <td><strong>Anthropic</strong></td>
-              <td><code>anthropic:claude-sonnet-4-5</code></td>
-              <td><code>ANTHROPIC_API_KEY</code></td>
-            </tr>
-            <tr>
-              <td><strong>Moonshot</strong></td>
-              <td><code>moonshotai:kimi-k2.5</code></td>
-              <td><code>MOONSHOTAI_API_KEY</code></td>
-            </tr>
-            <tr>
-              <td><strong>自动降级链</strong></td>
-              <td><code>chain:deepseek:deepseek-v4-flash,openai-chat:gpt-4.1-mini</code></td>
-              <td>同时配置对应 Key</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="code-wrap">
-        <button class="copy-btn" onclick="copyCode(this)">Copy</button>
-        <pre><span class="code-comment"># 可选：全局配置文件 ~/.mini_pup/config.toml</span>
-default_model = "deepseek:deepseek-v4-flash"
-
-[providers.my_gateway]
-base_url = "https://your-openai-compatible-gateway/v1"
-api_key_env = "MY_GATEWAY_KEY"</pre>
-      </div>
-    </section>
-
-    <!-- Benchmarks -->
-    <section id="benchmarks">
-      <div class="section-head">
-        <div class="section-kicker">Benchmarks</div>
-        <h2>实测打分成绩</h2>
-        <p>所有成绩均基于 <code>deepseek:deepseek-v4-flash</code> 实测，报告与补丁产物全部开源可复现。</p>
-      </div>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>基准测试</th>
-              <th>评测范围</th>
-              <th>提交 / 通过</th>
-              <th>Pass@1</th>
-              <th>公开证据</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>SWE-bench Lite（官方 Docker）</strong></td>
-              <td>前 10 题（<code>astropy</code> ×6、<code>django</code> ×4）</td>
-              <td>10 / 9</td>
-              <td><span class="badge-pass">90.0%</span></td>
-              <td>
-                <a href="https://github.com/contione/pydantic-agent-lab/actions/runs/49823349622" target="_blank" rel="noreferrer">Actions #49823349622</a> ·
-                <a href="evals/swebench_lite_docker_10_report.json">JSON 报告</a>
-              </td>
-            </tr>
-            <tr>
-              <td><strong>SWE-bench Lite（本地纯 Python 抽测）</strong></td>
-              <td>5 题现代 Py3.11+（<code>flask</code> ×3、<code>pytest</code> ×2）</td>
-              <td>5 / 4</td>
-              <td><span class="badge-pass">80.0%</span></td>
-              <td><a href="evals/swebench_lite_sample_predictions.jsonl">补丁产物 JSONL</a></td>
-            </tr>
-            <tr>
-              <td><strong>内置 Coding Eval（<code>contione eval</code>）</strong></td>
-              <td>10 题综合任务（跨文件修复、API 迁移、LRU、解析器、SQLi）</td>
-              <td>10 / 10</td>
-              <td><span class="badge-pass">100.0%</span></td>
-              <td><a href="evals/v1.0.0-eval-report.json">Eval JSON</a>（均耗 6.63s / 总成本 $0.0083）</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- Architecture -->
-    <section id="architecture">
-      <div class="section-head">
-        <div class="section-kicker">Architecture</div>
-        <h2>6 个原生 AbstractCapability 能力模块</h2>
-        <p>严格遵循 Framework-first，所有端（Pax TUI / CLI / Web UI / Eval）共享同一套强类型 <code>Agent[WorkspaceDeps, str]</code>。</p>
-      </div>
-
-      <div class="grid-3">
-        <div class="card">
-          <h3>WorkspaceRulesCapability</h3>
-          <p>向上递归发现 <code>AGENTS.md</code> 项目规范并动态注入系统提示词与 <code>SKILL.md</code> 技能索引。</p>
+      <div class="provider-grid">
+        <div class="prov-card">
+          <div class="prov-name">DeepSeek</div>
+          <div class="prov-spec">deepseek:deepseek-v4-flash</div>
+          <div class="prov-env">DEEPSEEK_API_KEY</div>
         </div>
-        <div class="card">
-          <h3>ReadonlyFilesystemCapability</h3>
-          <p>提供 <code>list_dir</code>、<code>read_file</code>、<code>grep_search</code>，内置工作区路径穿越防护。</p>
+        <div class="prov-card">
+          <div class="prov-name">OpenAI</div>
+          <div class="prov-spec">openai:gpt-4.1-mini</div>
+          <div class="prov-env">OPENAI_API_KEY</div>
         </div>
-        <div class="card">
-          <h3>WriteFilesystemCapability</h3>
-          <p>提供 <code>write_file</code>、<code>edit_file</code>，强制唯一匹配校验并实时输出彩色 unified diff。</p>
+        <div class="prov-card">
+          <div class="prov-name">Anthropic</div>
+          <div class="prov-spec">anthropic:claude-sonnet-4-5</div>
+          <div class="prov-env">ANTHROPIC_API_KEY</div>
         </div>
-        <div class="card">
-          <h3>ShellCapability</h3>
-          <p>异步 <code>run_shell</code>，内置危险命令分级、超时回收与原生 <code>ApprovalRequired</code> 交互审批。</p>
+        <div class="prov-card">
+          <div class="prov-name">Moonshot</div>
+          <div class="prov-spec">moonshotai:kimi-k2.5</div>
+          <div class="prov-env">MOONSHOTAI_API_KEY</div>
         </div>
-        <div class="card">
-          <h3>SkillsCapability</h3>
-          <p>支持 <code>SKILL.md</code> YAML frontmatter 发现与 <code>load_skill</code> 按需渐进式加载。</p>
-        </div>
-        <div class="card">
-          <h3>SubagentsCapability</h3>
-          <p>只读隔离 Research Subagent，支持 <code>asyncio.gather</code> 并行委派与 <code>ctx.usage</code> 汇总。</p>
+        <div class="prov-card">
+          <div class="prov-name">Fallback Chain</div>
+          <div class="prov-spec">chain:deepseek:...,openai-chat:...</div>
+          <div class="prov-env">Auto Failover</div>
         </div>
       </div>
     </section>
 
     <footer>
       <div>© 2026 contione · MIT License · Built on Pydantic AI &amp; Pax</div>
-      <div>
-        <a href="https://pypi.org/project/contione/" target="_blank" rel="noreferrer">PyPI</a> ·
-        <a href="https://github.com/contione/pydantic-agent-lab" target="_blank" rel="noreferrer">GitHub</a> ·
-        <a href="roadmap.html">21 天打卡看板</a> ·
+      <div class="footer-links">
+        <a href="https://pypi.org/project/contione/" target="_blank" rel="noreferrer">PyPI</a>
+        <a href="https://github.com/contione/pydantic-agent-lab" target="_blank" rel="noreferrer">GitHub</a>
+        <a href="roadmap.html">21 天打卡看板</a>
         <a href="swebench-lite-runbook.md">SWE-bench Runbook</a>
       </div>
     </footer>
   </main>
 
   <div id="lightbox" class="lightbox" onclick="this.classList.remove('open')">
-    <img id="lightbox-img" src="" alt="Preview" />
+    <img id="lightbox-img" src="" alt="Zoomed screenshot" />
   </div>
 
   <script>
-    function switchTab(id, btn) {
-      document.getElementById('tab-ps').style.display = id === 'ps' ? 'block' : 'none';
-      document.getElementById('tab-sh').style.display = id === 'sh' ? 'block' : 'none';
-      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    const INSTALL_CMDS = {
+      uvx: 'uvx contione',
+      tool: 'uv tool install contione && contione',
+      cn: 'uv tool install --index https://pypi.org/simple contione && contione',
+    };
+
+    function setInstall(key, btn) {
+      document.getElementById('install-text').innerText = INSTALL_CMDS[key];
+      document.querySelectorAll('.itab').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
     }
 
-    function copyCode(btn) {
-      const text = btn.parentElement.querySelector('pre').innerText;
+    const SHOTS = [
+      {
+        src: 'assets/tui-live-session.png',
+        desc: '实时流式呈现 Thinking、文件探索折叠（ctrl+o 展开）、Shell 执行状态、Context 占用与美元费用。',
+      },
+      {
+        src: 'assets/tui-markdown-report.jpg',
+        desc: '原生终端 Markdown 渲染，表格、高亮代码、优先级建议清晰呈现，保留原生滚动与复制。',
+      },
+    ];
+
+    function setShot(idx, btn) {
+      document.getElementById('showcase-img').src = SHOTS[idx].src;
+      document.getElementById('showcase-desc').innerText = SHOTS[idx].desc;
+      document.querySelectorAll('.stab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function copyText(text, btn) {
       navigator.clipboard.writeText(text).then(() => {
         const old = btn.innerText;
-        btn.innerText = 'Copied!';
+        btn.innerText = 'Copied ✓';
         setTimeout(() => { btn.innerText = old; }, 1500);
       });
     }
