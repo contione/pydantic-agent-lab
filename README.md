@@ -10,8 +10,8 @@
     <a href="https://github.com/contione/pydantic-agent-lab/actions/workflows/ci.yml">
       <img src="https://img.shields.io/badge/Python-3.11%20|%203.12%20|%203.13-22c55e?style=for-the-badge" alt="Python" />
     </a>
-    <a href="https://github.com/contione/pydantic-agent-lab/actions/workflows/swebench-lite.yml">
-      <img src="https://img.shields.io/badge/SWE--bench_Lite-9%2F10_(90%25)-8b5cf6?style=for-the-badge" alt="SWE-bench Lite" />
+    <a href="https://github.com/contione/pydantic-agent-lab/actions/runs/49846563664">
+      <img src="https://img.shields.io/badge/SWE--bench_Lite-95%2F100_(95%25)-8b5cf6?style=for-the-badge" alt="SWE-bench Lite 95/100" />
     </a>
     <img src="https://img.shields.io/badge/License-MIT-eab308?style=for-the-badge" alt="License: MIT" />
   </p>
@@ -40,25 +40,19 @@ Evaluated with `contione` (`deepseek:deepseek-v4-flash`, 27 modules / ~5,038 LOC
 
 | Benchmark | Scope | Submitted | Resolved | Pass@1 | Evidence |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| **SWE-bench Lite (Official Docker)** | First 10 official instances (`astropy` ×6, `django` ×4) | 10 | **9** | **90.0%** | [Actions #49823349622](https://github.com/contione/pydantic-agent-lab/actions/runs/49823349622) · [Report](docs/evals/swebench_lite_docker_10_report.json) |
+| **SWE-bench Lite (Official Docker — 100)** | First 100 official instances (`astropy` ×6, `django` ×94) | 100 | **95** | **95.0%** | [Actions #49846563664](https://github.com/contione/pydantic-agent-lab/actions/runs/49846563664) · [Report](docs/evals/swebench_lite_docker_100_report.json) · [Patches](docs/evals/swebench_lite_100_predictions.jsonl) |
+| **SWE-bench Lite (Official Docker — 10)** | First 10 official instances (`astropy` ×6, `django` ×4) | 10 | **9** | **90.0%** | [Actions #49823349622](https://github.com/contione/pydantic-agent-lab/actions/runs/49823349622) · [Report](docs/evals/swebench_lite_docker_10_report.json) |
 | **SWE-bench Lite (Local Pure-Python)** | 5 modern Python 3.11+ instances (`flask` ×3, `pytest` ×2) | 5 | **4** | **80.0%** | [Predictions](docs/evals/swebench_lite_sample_predictions.jsonl) |
 | **Built-in Coding Eval** (`contione eval`) | 10 multi-category tasks (multi-file fix, migration, LRU, parser, SQLi) | 10 | **10** | **100.0%** | [Eval JSON](docs/evals/v1.0.0-eval-report.json) (6.63s avg / `$0.0083`) |
 
 <details>
-<summary>Official SWE-bench Lite Docker per-instance breakdown (9 / 10 resolved, 0 errors)</summary>
+<summary>Official SWE-bench Lite 100-instance Docker breakdown (95 / 100 resolved, 0 errors)</summary>
 
-| Instance ID | Repository | Result |
-| :--- | :--- | :---: |
-| `astropy__astropy-12907` | `astropy/astropy` | **RESOLVED** |
-| `astropy__astropy-14182` | `astropy/astropy` | **RESOLVED** |
-| `astropy__astropy-14365` | `astropy/astropy` | **RESOLVED** |
-| `astropy__astropy-14995` | `astropy/astropy` | **RESOLVED** |
-| `astropy__astropy-6938` | `astropy/astropy` | **RESOLVED** |
-| `astropy__astropy-7746` | `astropy/astropy` | UNRESOLVED |
-| `django__django-10914` | `django/django` | **RESOLVED** |
-| `django__django-10924` | `django/django` | **RESOLVED** |
-| `django__django-11001` | `django/django` | **RESOLVED** |
-| `django__django-11019` | `django/django` | **RESOLVED** |
+- **Astropy**: **5 / 6 (83.3%)** resolved
+- **Django**: **90 / 94 (95.7%)** resolved
+- **Unresolved (5)**: `astropy__astropy-7746`, `django__django-12308`, `django__django-13321`, `django__django-13401`, `django__django-15202`
+- **Errors / Empty patches**: **0**
+- Full 100-instance JSON report: [`docs/evals/swebench_lite_docker_100_report.json`](docs/evals/swebench_lite_docker_100_report.json)
 
 </details>
 
