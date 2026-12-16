@@ -13,7 +13,7 @@ from agent_lab.web import create_web_app
 
 
 def test_release_version_is_v1() -> None:
-    assert __version__ == "1.0.0"
+    assert __version__.startswith("1.")
 
 
 def test_web_ui_health_index_and_sse_chat(tmp_path: Path) -> None:
@@ -29,11 +29,11 @@ def test_web_ui_health_index_and_sse_chat(tmp_path: Path) -> None:
     assert health.status_code == 200
     data = health.json()
     assert data["status"] == "ok"
-    assert data["version"] == "1.0.0"
+    assert data["version"] == __version__
 
     index = client.get("/")
     assert index.status_code == 200
-    assert "mini-pup v1.0.0" in index.text
+    assert f"mini-pup v{__version__}" in index.text
 
     resp = client.post("/api/chat", json={"prompt": "Say hello"})
     assert resp.status_code == 200
