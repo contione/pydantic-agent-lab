@@ -52,7 +52,7 @@ jobs:
       - name: Run official SWE-bench Lite Docker evaluation
         run: |
           uv run --no-sync python -m swebench.harness.run_evaluation \
-            --dataset_name princeton-nlp/SWE-bench_Lite \
+            --dataset_name SWE-bench/SWE-bench_Lite \
             --predictions_path swebench_predictions.jsonl \
             --max_workers 4 \
             --run_id "mini-pup-${{ github.run_id }}"
