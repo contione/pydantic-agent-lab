@@ -1,5 +1,5 @@
 <p align="center">
-  <h1 align="center">🐶 mini-pup (Pydantic Agent Lab)</h1>
+  <h1 align="center">🐶 contione-ai (mini-pup)</h1>
   <p align="center">
     <em>A strongly-typed, capability-driven Python coding agent in ~5,000 lines on top of <code>pydantic-ai</code> &amp; <code>pydantic-ai-pax</code>.</em>
   </p>
@@ -50,14 +50,14 @@ git clone https://github.com/contione/pydantic-agent-lab.git
 cd pydantic-agent-lab
 uv sync --extra dev
 $env:DEEPSEEK_API_KEY = "sk-..."     # default model: deepseek:deepseek-v4-flash
-uv run mini-pup chat                 # launches official Pydantic AI Pax TUI
+uv run contione-ai                   # launches official Pydantic AI Pax TUI directly!
 ```
 
-Or install globally as a CLI tool:
+Or install globally as a CLI tool (both `contione-ai` and `mini-pup` are installed):
 
 ```powershell
 uv tool install .
-mini-pup chat
+contione-ai                          # no subcommand -> enters Pax TUI directly
 ```
 
 ---
@@ -68,25 +68,28 @@ All live evaluations below were run with **`mini-pup v1.0.0`** using **`deepseek
 
 ### 1. Summary Scorecard
 
-| Benchmark | Scope | Core Size | Submitted | Resolved | Pass@1 Rate | Avg Latency / Cost |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Built-in Coding Eval** (`mini-pup eval`) | 10 multi-category tasks (multi-file fix, API migration, LRU, parser debug, SQLi audit) | 27 modules (~5,038 LOC) | 10 | **10** | **100.0%** | 6.63s / `$0.0083` total |
-| **SWE-bench Lite (Local Verified)** | 5 modern Python 3.11+ official instances (`flask` ×3, `pytest` ×2) verified via official `test_patch` | 27 modules (~5,038 LOC) | 5 | **4** | **80.0%** | Verified `FAIL → PASS` |
-| **SWE-bench Lite (Patch Batch)** | 10 official instances (`flask` ×3, `requests` ×3, `pytest` ×4) | 27 modules (~5,038 LOC) | 10 | — | 10/10 patches generated | Ready for Docker harness |
+| Benchmark | Scope | Core Size | Submitted | Resolved | Pass@1 Rate | Evidence |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| **Official SWE-bench Lite (Docker Harness)** | First 10 official instances (`astropy` ×6, `django` ×4) in isolated Linux Docker containers | 27 modules (~5,038 LOC) | 10 | **9** | **90.0%** | [Actions Run #49823349622](https://github.com/contione/pydantic-agent-lab/actions/runs/49823349622) · [JSON Report](docs/evals/swebench_lite_docker_10_report.json) |
+| **SWE-bench Lite (Local Pure-Python Sample)** | 5 modern Python 3.11+ instances (`flask` ×3, `pytest` ×2) verified via official `test_patch` | 27 modules (~5,038 LOC) | 5 | **4** | **80.0%** | [Sample Predictions](docs/evals/swebench_lite_sample_predictions.jsonl) |
+| **Built-in Coding Eval** (`contione-ai eval`) | 10 multi-category tasks (multi-file fix, API migration, LRU, parser debug, SQLi audit) | 27 modules (~5,038 LOC) | 10 | **10** | **100.0%** | [v1.0.0 Eval JSON](docs/evals/v1.0.0-eval-report.json) (6.63s avg / `$0.0083` total) |
 
-### 2. Official SWE-bench Lite Per-Instance Breakdown
+### 2. Official SWE-bench Lite Docker Harness Breakdown (9 / 10 = 90.0%)
 
-Verified against clean `base_commit` baseline (`rc=1`) vs. `mini-pup` generated patch + official `test_patch` (`FAIL_TO_PASS` suite). All 10 generated diffs are archived in [`docs/evals/swebench_lite_sample_predictions.jsonl`](docs/evals/swebench_lite_sample_predictions.jsonl):
+Executed end-to-end on GitHub Actions (`ubuntu-latest` Docker) via [`swebench.harness.run_evaluation`](https://github.com/contione/pydantic-agent-lab/actions/runs/49823349622) with **0 empty patches, 0 infra failures, 0 errors** ([full JSON report](docs/evals/swebench_lite_docker_10_report.json)):
 
-| Instance ID | Repository | Baseline (No Patch) | With `mini-pup` Patch | Diff Size |
-| :--- | :--- | :---: | :---: | :---: |
-| **`pallets__flask-4992`** | `pallets/flask` | FAIL (`rc=1`) | **PASS** (`1 passed in 0.04s`) | 2,479 chars |
-| **`pallets__flask-5063`** | `pallets/flask` | FAIL (`rc=1`) | **PASS** (`2 passed in 0.09s`) | 4,979 chars |
-| **`pytest-dev__pytest-11143`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`1 passed in 0.43s`) | 557 chars |
-| **`pytest-dev__pytest-11148`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`2 passed in 0.98s`) | 501 chars |
-| **`pallets__flask-4045`** | `pallets/flask` | FAIL (`rc=1`) | **FAIL** (`1 passed, 1 failed`) | 3,454 chars |
-| `psf__requests-1963` / `2148` / `2317` | `psf/requests` | Legacy Py3.8 Docker | Patch generated | 597 / 1,206 / 1,360 chars |
-| `pytest-dev__pytest-5103` / `5221` | `pytest-dev/pytest` | Legacy Py3.8 Docker | Patch generated | 9,985 / 780 chars |
+| Instance ID | Repository | Docker Harness Result |
+| :--- | :--- | :---: |
+| `astropy__astropy-12907` | `astropy/astropy` | **RESOLVED** ✅ |
+| `astropy__astropy-14182` | `astropy/astropy` | **RESOLVED** ✅ |
+| `astropy__astropy-14365` | `astropy/astropy` | **RESOLVED** ✅ |
+| `astropy__astropy-14995` | `astropy/astropy` | **RESOLVED** ✅ |
+| `astropy__astropy-6938` | `astropy/astropy` | **RESOLVED** ✅ |
+| `astropy__astropy-7746` | `astropy/astropy` | UNRESOLVED ❌ |
+| `django__django-10914` | `django/django` | **RESOLVED** ✅ |
+| `django__django-10924` | `django/django` | **RESOLVED** ✅ |
+| `django__django-11001` | `django/django` | **RESOLVED** ✅ |
+| `django__django-11019` | `django/django` | **RESOLVED** ✅ |
 
 ---
 
