@@ -1,157 +1,222 @@
-# 🐶 Pydantic Agent Lab (`mini-pup` v1.0.0)
-
-> **21 天深度精通实战成果**：基于 `pydantic-ai` v2 + `pydantic-ai-pax`（Code Puppy 1.0 同源技术栈）打造的强类型迷你终端 Coding Agent（`mini-pup`）。
-
-🌐 **交互式学习路线 & 打卡看板（GitHub Pages）**：https://contione.github.io/pydantic-agent-lab/
+<p align="center">
+  <h1 align="center">🐶 mini-pup (Pydantic Agent Lab)</h1>
+  <p align="center">
+    <em>A strongly-typed, capability-driven Python coding agent in ~5,000 lines on top of <code>pydantic-ai</code> &amp; <code>pydantic-ai-pax</code>.</em>
+  </p>
+  <p align="center">
+    <a href="https://contione.github.io/pydantic-agent-lab/">
+      <img src="https://img.shields.io/badge/%F0%9F%8C%90-21--Day_Dashboard-0ea5e9?style=for-the-badge" alt="Dashboard" />
+    </a>
+    <a href="https://github.com/contione/pydantic-agent-lab/actions/workflows/ci.yml">
+      <img src="https://img.shields.io/badge/CI-Python_3.11%20|%203.12%20|%203.13-22c55e?style=for-the-badge" alt="CI" />
+    </a>
+    <a href="https://github.com/contione/pydantic-agent-lab/releases/tag/v1.0.0">
+      <img src="https://img.shields.io/badge/Release-v1.0.0-8b5cf6?style=for-the-badge" alt="Release v1.0.0" />
+    </a>
+    <img src="https://img.shields.io/badge/Pydantic_AI-v2_+_Pax-e92063?style=for-the-badge" alt="Pydantic AI v2 + Pax" />
+  </p>
+</p>
 
 ---
 
-## 🎯 v1.0.0 核心能力清单
+## Table of Contents
 
-- **核心运行时与多模型**：分层 TOML 配置 + `SecretStr` 凭据隔离、委托 `pydantic_ai.models.infer_model()` 的多 Provider 适配、`chain:` 多模型 `FallbackModel` 自动降级、结构化意图分类（`CodeIntent`）
-- **官方 Pax 同款终端 UI**：`mini-pup chat` 默认接入 `pydantic-ai-pax`（`/` 命令补全、`termflow-md` 流式渲染、底部状态栏、`ApprovalRequired` 交互式审批选择器），并支持 `pax --agent` 与 `--web`
-- **Coding Agent 工具箱**：只读文件系统工具（`list_dir` / `read_file` / `grep_search` + 路径穿越防护）、精准 Diff 编辑（`write_file` / `edit_file` + 彩色 unified diff 面板）、异步 `run_shell` + 危险命令分类与 HITL 审批
-- **会话与上下文管理**：SQLite 持久化会话（`/sessions`、`/resume`、`--resume`）、`tiktoken` + 模型窗口自动上下文摘要压缩（`/context`、`/compact`、80% 自动触发）、`/usage` 与 `/cost`（`genai-prices`）
-- **主流生态协议**：向上递归发现 `AGENTS.md` 项目规则注入、`SKILL.md` 技能索引与按需加载、原生 `MCPToolset`（stdio / Streamable HTTP）、只读并行 Research Subagent 委派
-- **生产级工程化**：6 个原生 `AbstractCapability[WorkspaceDeps]` 插件化组合、外部 Python 插件热发现、Git Worktree 隔离沙箱（`--worktree`）、OpenTelemetry 链路追踪（`--trace`）、Starlette + SSE 本地 Web UI（`mini-pup web`）、10 题 Coding Eval 基准评测与 SWE-bench Lite Docker 工作流
+- [What is this?](#what-is-this)
+- [Quick Start](#quick-start)
+- [Key Results](#key-results)
+- [Roadmap](#roadmap)
+- [Architecture & Capabilities](#architecture--capabilities)
+- [Repository Structure](#repository-structure)
+- [API Providers & Model Routing](#api-providers--model-routing)
+- [CLI Usage Reference](#cli-usage-reference)
+- [SWE-bench Lite Evaluation](#swe-bench-lite-evaluation)
 
 ---
 
-## 🚀 CLI 快速上手指南
+## What is this?
 
-### 1. 安装
+**`mini-pup`** is a clean, readable, production-minded Python Coding Agent built over a 21-day iterative roadmap on top of the **Pydantic AI** stack (`pydantic-ai` v2 + `pydantic-ai-pax`, aligned with Code Puppy 1.0):
+
+- **Framework-first (~5,038 lines across 27 modules)** — Delegates provider inference (`infer_model`), model fallback (`FallbackModel`), MCP (`MCPToolset`), composable capabilities (`AbstractCapability`), OpenTelemetry (`Agent.instrument_all`), and streaming terminal UI (`pydantic-ai-pax`) directly to official primitives instead of reinventing infrastructure.
+- **Full Coding Agent Loop** — Read/search workspace files, exact search/replace unified-diff editing, guarded async shell execution with `ApprovalRequired` HITL confirmation, SQLite session persistence, auto-compaction, `AGENTS.md` rule injection, `SKILL.md` on-demand skills, parallel read-only subagents, Git worktree sandboxing, and local SSE Web UI.
+- **Reproducible Evaluation** — Ships with an automated 10-task coding eval suite (`mini-pup eval`) and a resumable SWE-bench Lite patch generator + GitHub Actions Docker workflow.
+
+---
+
+## Quick Start
 
 ```powershell
-# 开发模式（克隆仓库后）
-cd D:\AI\pydantic-agent-lab
+git clone https://github.com/contione/pydantic-agent-lab.git
+cd pydantic-agent-lab
 uv sync --extra dev
-
-# 或全局安装，在任意目录直接运行 mini-pup
-uv tool install .
+$env:DEEPSEEK_API_KEY = "sk-..."     # default model: deepseek:deepseek-v4-flash
+uv run mini-pup chat                 # launches official Pydantic AI Pax TUI
 ```
 
-### 2. 配置模型 API Key
-
-默认模型为 `deepseek:deepseek-v4-flash`，在终端设置环境变量即可（也可写入项目根目录 `.env` 或 `~/.mini_pup/config.toml`）：
+Or install globally as a CLI tool:
 
 ```powershell
-# PowerShell
-$env:DEEPSEEK_API_KEY = "sk-..."
-
-# 可选：使用其他模型时对应配置
-$env:OPENAI_API_KEY = "sk-..."
-$env:ANTHROPIC_API_KEY = "sk-ant-..."
-```
-
-### 3. 日常使用命令速查
-
-| 场景 | 命令 | 说明 |
-| :--- | :--- | :--- |
-| **启动交互式 TUI（最常用）** | `uv run mini-pup chat` | 默认拉起官方 **Pydantic AI Pax / Code Puppy 同款终端 UI**（带 `/` 命令补全、底部状态栏、交互式审批、`Esc` 中断） |
-| **恢复上次会话** | `uv run mini-pup chat --resume` | 恢复已保存的对话上下文 |
-| **切换模型 / 权限启动** | `uv run mini-pup chat -m openai:gpt-4.1-mini -p full` | `-m` 指定模型；`-p` 可选 `read-only` / `ask`（默认）/ `full` |
-| **回退经典轻量 REPL** | `uv run mini-pup chat --ui classic` | 管道脚本或极简环境下的纯 Rich REPL |
-| **通过官方 Pax CLI 挂载** | `uv run pax --agent agent_lab.pax_entry:build_agent` | 直接用官方 `pax` 驱动 `mini-pup`，加 `--web` 可启动 Pax 网页端 |
-| **单轮快速提问/改代码** | `uv run mini-pup ask "帮我解释 agent.py 的架构"` | 非交互单轮执行，支持流式 Markdown 与多步工具调用 |
-| **隔离沙箱改代码 + 链路追踪** | `uv run mini-pup ask "修复 calc.py 的 bug" --worktree --trace` | `--worktree` 在临时 Git Worktree 中隔离修改；`--trace` 打印 OTel Span 树 |
-| **启动本地 SSE 网页端** | `uv run mini-pup web --host 127.0.0.1 --port 8765` | 轻量 Starlette + SSE 本地 Web 对话界面 |
-| **运行 10 题自动化评测** | `uv run mini-pup eval -m deepseek:deepseek-v4-flash --out docs/evals/v1.0.0-eval-report.json` | 在隔离临时目录运行 10 题 Coding Benchmark 并输出 Pass@1 / 延迟 / 成本 |
-| **结构化意图分类** | `uv run mini-pup classify "帮我重构 config.py"` | 输出强类型 `CodeIntent`（加 `--json` 输出纯 JSON） |
-| **查看状态与配置** | `uv run mini-pup status` / `models` / `sessions` / `mcp` / `plugins` | 查看版本、模型配置、历史会话、MCP Server 与插件列表 |
-
-### 4. 常用全局参数
-
-- `-m, --model <provider:model_id>`：指定模型，如 `deepseek:deepseek-v4-flash`、`anthropic:claude-sonnet-4-5`、`chain:deepseek:deepseek-v4-flash,openai-chat:gpt-4.1-mini`（自动降级链）
-- `-p, --permission <mode>`：权限模式：`read-only`（只读）、`ask`（默认，危险/写/非安全命令需确认）、`full`（全自动，适合沙箱/Eval）
-- `-w, --workspace <path>`：指定工作区根目录（默认当前目录）
-- `-c, --config <path>`：指定自定义 TOML 配置文件
-
----
-
-## 🧪 真实评测与 SWE-bench Lite 验证成绩
-
-使用 `mini-pup`（默认模型 `deepseek:deepseek-v4-flash`）完成两层真实评测验证：
-
-### 1. 自建 10 题 Coding Agent 基准评测
-- **Pass@1**：**10 / 10（100.0%）**｜平均耗时 `6.63s`｜总成本 `$0.008321`（覆盖读码、单/跨文件 Bug 修复、跨文件 API 迁移、LRU 算法、解析器 Debug、SQL 注入安全修复）
-- 报告产物：[`docs/evals/v1.0.0-eval-report.json`](docs/evals/v1.0.0-eval-report.json)
-
-### 2. 官方 SWE-bench Lite 真题实测（无 Docker 本地验证）
-使用 [`scripts/run_swebench_lite.py`](scripts/run_swebench_lite.py) 驱动 `mini-pup` 独立求解官方 [SWE-bench Lite](https://www.swebench.com/lite.html) 真题，并套用官方 `test_patch` 验收 `FAIL_TO_PASS` 测试（补丁产物：[`docs/evals/swebench_lite_sample_predictions.jsonl`](docs/evals/swebench_lite_sample_predictions.jsonl)）：
-
-| 官方 SWE-bench Lite 题号 | 仓库 | 无补丁基线 | 应用 `mini-pup` 补丁后 | 说明 |
-| :--- | :--- | :---: | :---: | :--- |
-| **`pytest-dev__pytest-11143`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`1 passed in 0.36s`) | 557 chars diff，通过官方 `FAIL_TO_PASS` 验收 |
-| **`pytest-dev__pytest-11148`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`2 passed in 0.89s`) | 1,426 chars diff，通过官方 `FAIL_TO_PASS` 验收 |
-| **`pytest-dev__pytest-7432`** | `pytest-dev/pytest` | 需 Py3.8 Docker | **Patch Generated** (1,826 chars) | 已修复 `src/_pytest/skipping.py` 的 `runxfail` 逻辑（与官方 gold patch 语义一致；2020 年 pytest 5.x 测试集需 Docker 旧环境运行） |
-
-> 本地可执行纯 Python 官方真题通过率：**2 / 2（100.0% `FAIL → PASS`）**。
-
-### 3. 全量 300 题 SWE-bench Lite Docker 评测
-
-> 📖 **本地（Docker / WSL2）一步步打分**：见 [`docs/swebench-lite-runbook.md`](docs/swebench-lite-runbook.md)（含数据集导出、可续跑的 `--resume`/`--timeout`、官方 harness 命令与结果字段说明）。
-
-- **方式 A（推荐，免本地 Docker）**：在 GitHub 仓库的 **Actions → `SWE-bench Lite Eval (Docker)` → Run workflow** 中配置 `DEEPSEEK_API_KEY` Secret 即可一键在 `ubuntu-latest` Docker 环境跑出官方 SWE-bench Lite Resolved Rate 并下载产物（见 [`.github/workflows/swebench-lite.yml`](.github/workflows/swebench-lite.yml)）。
-- **方式 B（本地 Linux/macOS/WSL2 Docker 环境）**：
-
-```bash
-# 1. 使用 mini-pup 在隔离仓库中生成标准 predictions.jsonl
-uv run python scripts/run_swebench_lite.py \
-  --dataset path/to/swe_bench_lite.jsonl \
-  --repos-dir .cache/swebench-repos \
-  --model deepseek:deepseek-v4-flash \
-  --limit 10 \
-  --out docs/evals/swebench_predictions.jsonl
-
-# 2. 运行官方 SWE-bench harness Docker 打分
-python -m swebench.harness.run_evaluation \
-  --dataset_name princeton-nlp/SWE-bench_Lite \
-  --predictions_path docs/evals/swebench_predictions.jsonl \
-  --max_workers 4 \
-  --run_id mini-pup-v1.0.0
+uv tool install .
+mini-pup chat
 ```
 
 ---
 
-## 📂 目录结构
+## Key Results
+
+All live evaluations below were run with **`mini-pup v1.0.0`** using **`deepseek:deepseek-v4-flash`** (no ground-truth test leakage):
+
+### 1. Summary Scorecard
+
+| Benchmark | Scope | Core Size | Submitted | Resolved | Pass@1 Rate | Avg Latency / Cost |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Built-in Coding Eval** (`mini-pup eval`) | 10 multi-category tasks (multi-file fix, API migration, LRU, parser debug, SQLi audit) | 27 modules (~5,038 LOC) | 10 | **10** | **100.0%** | 6.63s / `$0.0083` total |
+| **SWE-bench Lite (Local Verified)** | 5 modern Python 3.11+ official instances (`flask` ×3, `pytest` ×2) verified via official `test_patch` | 27 modules (~5,038 LOC) | 5 | **4** | **80.0%** | Verified `FAIL → PASS` |
+| **SWE-bench Lite (Patch Batch)** | 10 official instances (`flask` ×3, `requests` ×3, `pytest` ×4) | 27 modules (~5,038 LOC) | 10 | — | 10/10 patches generated | Ready for Docker harness |
+
+### 2. Official SWE-bench Lite Per-Instance Breakdown
+
+Verified against clean `base_commit` baseline (`rc=1`) vs. `mini-pup` generated patch + official `test_patch` (`FAIL_TO_PASS` suite). All 10 generated diffs are archived in [`docs/evals/swebench_lite_sample_predictions.jsonl`](docs/evals/swebench_lite_sample_predictions.jsonl):
+
+| Instance ID | Repository | Baseline (No Patch) | With `mini-pup` Patch | Diff Size |
+| :--- | :--- | :---: | :---: | :---: |
+| **`pallets__flask-4992`** | `pallets/flask` | FAIL (`rc=1`) | **PASS** (`1 passed in 0.04s`) | 2,479 chars |
+| **`pallets__flask-5063`** | `pallets/flask` | FAIL (`rc=1`) | **PASS** (`2 passed in 0.09s`) | 4,979 chars |
+| **`pytest-dev__pytest-11143`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`1 passed in 0.43s`) | 557 chars |
+| **`pytest-dev__pytest-11148`** | `pytest-dev/pytest` | FAIL (`rc=1`) | **PASS** (`2 passed in 0.98s`) | 501 chars |
+| **`pallets__flask-4045`** | `pallets/flask` | FAIL (`rc=1`) | **FAIL** (`1 passed, 1 failed`) | 3,454 chars |
+| `psf__requests-1963` / `2148` / `2317` | `psf/requests` | Legacy Py3.8 Docker | Patch generated | 597 / 1,206 / 1,360 chars |
+| `pytest-dev__pytest-5103` / `5221` | `pytest-dev/pytest` | Legacy Py3.8 Docker | Patch generated | 9,985 / 780 chars |
+
+---
+
+## Roadmap
+
+- [x] **Phase 1 (Days 1–5)** — `pydantic-ai` core, layered TOML config + `infer_model`, block-committed streaming Markdown, typed `CodeIntent` + `WorkspaceDeps`, interactive REPL
+- [x] **Phase 2 (Days 6–11)** — Read-only FS tools, exact search/replace unified-diff editing, guarded async `run_shell` + HITL approval, SQLite session persistence, auto-compaction, `FallbackModel` + `/usage`
+- [x] **Phase 3 (Days 12–16)** — Upward `AGENTS.md` rule injection, `SKILL.md` on-demand skills, native `MCPToolset` (stdio/HTTP), parallel read-only subagents, 6 composable `AbstractCapability` modules
+- [x] **Phase 4 (Days 17–21)** — Dynamic plugin loader, Git worktree sandbox (`--worktree`), 10-task Eval harness, OpenTelemetry tracing (`--trace`), Starlette/SSE Web UI, `v1.0.0` release
+- [x] **TUI & Harness Upgrade** — Official `pydantic-ai-pax` TUI integration (`mini-pup chat` + `pax --agent`), `ApprovalRequired` native picker, 84% test coverage across 83 unit tests, 4/5 (80%) local SWE-bench Lite verification
+- [ ] **Full SWE-bench Lite (300 instances)** — Triggerable via [`.github/workflows/swebench-lite.yml`](.github/workflows/swebench-lite.yml) on Docker-enabled Linux runners
+
+---
+
+## Architecture & Capabilities
+
+`mini-pup` composes 6 native `pydantic-ai` `AbstractCapability[WorkspaceDeps]` modules (plus dynamic plugins & MCP toolsets) into a single strongly-typed `Agent[WorkspaceDeps, str]` shared across CLI, Pax TUI, Web UI, and Eval:
+
+| Capability | Tools / Behavior |
+| :--- | :--- |
+| `WorkspaceRulesCapability` | Upward `AGENTS.md` discovery + workspace metadata + `SKILL.md` index injection |
+| `ReadonlyFilesystemCapability` | `list_dir`, `read_file`, `grep_search` (with workspace path-traversal guard) |
+| `WriteFilesystemCapability` | `write_file`, `edit_file` (unique-match guard + unified diff output) |
+| `ShellCapability` | Async `run_shell` (command risk classifier, timeout reap, `ApprovalRequired` HITL) |
+| `SkillsCapability` | On-demand `load_skill` for progressive disclosure of `SKILL.md` guides |
+| `SubagentsCapability` | `delegate_task`, `delegate_parallel_tasks` (isolated read-only research subagents) |
+
+Detailed comparison with `pydantic-ai-pax` / `pydantic-ai-harness`: [`docs/architecture-pax-comparison.md`](docs/architecture-pax-comparison.md).
+
+---
+
+## Repository Structure
 
 ```text
 pydantic-agent-lab/
 ├── .github/workflows/
-│   ├── ci.yml                      # Python 3.11/3.12/3.13 矩阵 ruff + pytest --cov
-│   └── swebench-lite.yml           # 一键触发 SWE-bench Lite Docker 评测
+│   ├── ci.yml                      # Python 3.11 / 3.12 / 3.13 matrix: ruff + pytest --cov
+│   └── swebench-lite.yml           # One-click SWE-bench Lite Docker evaluation workflow
 ├── docs/
-│   ├── days/day-01.md .. day-21.md # 21 天完整每日开发记录
-│   ├── evals/                      # 评测报告产物
-│   ├── swebench-lite-runbook.md    # SWE-bench Lite 本地（WSL2/Docker）打分手册
-│   └── architecture-pax-comparison.md
+│   ├── days/day-01.md .. day-22.md # Complete daily engineering logs
+│   ├── evals/                      # v1.0.0 Eval JSON + SWE-bench Lite predictions JSONL
+│   ├── architecture-pax-comparison.md
+│   └── swebench-lite-runbook.md    # Step-by-step local Docker / WSL2 SWE-bench guide
 ├── scripts/
-│   ├── export_swe_bench_lite.py    # 官方数据集 → mini-pup 消费的 JSONL 子集
-│   └── run_swebench_lite.py        # SWE-bench Lite 自动化 patch 生成器（支持 --resume/--timeout）
-├── skills/code-review/SKILL.md     # 示例内置技能
-├── src/agent_lab/
-│   ├── agent.py                    # Agent 组装与流式事件引擎
-│   ├── capabilities.py             # 6 个原生 AbstractCapability 能力模块
-│   ├── cli.py                      # Typer CLI 入口 (mini-pup)
-│   ├── compaction.py               # Token 估算与上下文摘要压缩
-│   ├── config.py                   # 分层 TOML 配置与 SecretStr 管理
-│   ├── deps.py                     # WorkspaceDeps 依赖注入与审批回调
-│   ├── evals.py                    # 10 题 Coding Agent 评测框架与 SWE-bench 适配
-│   ├── intent.py                   # CodeIntent 结构化分类器
-│   ├── mcp_client.py               # pydantic-ai 原生 MCPToolset 客户端
-│   ├── model_factory.py            # infer_model + FallbackModel 工厂
-│   ├── pax_entry.py                # 官方 Pydantic AI Pax TUI & BYOA 入口
-│   ├── repl.py                     # 经典 REPL 会话状态与斜杠命令路由
-│   ├── rules.py                    # AGENTS.md 向上发现与规则注入
-│   ├── skills.py                   # SKILL.md 发现与按需加载
-│   ├── storage.py                  # SQLite 会话持久化
-│   ├── subagents.py                # 并行 Research Subagent
-│   ├── telemetry.py                # OpenTelemetry 链路追踪与树形渲染
-│   ├── ui.py                       # 共享 Rich Markdown / Diff / Table 渲染模块
-│   ├── web.py                      # Starlette + SSE 本地 Web UI
-│   ├── worktree.py                 # Git Worktree 隔离沙箱
-│   ├── plugins/                    # 插件加载器与内置 git_helper 插件
-│   └── tools/                      # fs.py / edit.py / shell.py 工具集
-├── tests/                          # 单元测试 + Eval 测试套件
-└── pyproject.toml                  # v1.0.0 显式依赖与包配置
+│   ├── export_swe_bench_lite.py    # Export princeton-nlp/SWE-bench_Lite to JSONL
+│   └── run_swebench_lite.py        # Resumable mini-pup patch generator (--timeout / --limit)
+├── skills/code-review/SKILL.md     # Built-in example skill
+├── src/agent_lab/                  # 27 modules (~5,038 LOC, 84% test coverage, 0 type: ignore)
+│   ├── agent.py                    # Core Agent factory & run_stream_events() loop
+│   ├── capabilities.py             # 6 native AbstractCapability[WorkspaceDeps] modules
+│   ├── cli.py                      # Typer CLI entrypoint (mini-pup)
+│   ├── compaction.py               # tiktoken window budget & auto-compaction
+│   ├── config.py                   # Layered TOML config & SecretStr masking
+│   ├── deps.py                     # WorkspaceDeps DI container & permission modes
+│   ├── evals.py                    # 10-task Eval harness & SWE-bench Lite adapter
+│   ├── intent.py                   # Typed CodeIntent classifier + output_validator
+│   ├── mcp_client.py               # Native MCPToolset (Stdio / StreamableHTTP)
+│   ├── model_factory.py            # infer_model() + chain: FallbackModel factory
+│   ├── pax_entry.py                # Official Pydantic AI Pax TUI & BYOA entrypoint
+│   ├── repl.py                     # Classic scriptable REPL & slash-command router
+│   ├── rules.py                    # Upward AGENTS.md discovery
+│   ├── skills.py                   # SKILL.md YAML frontmatter index & loader
+│   ├── storage.py                  # SQLite session store (ModelMessagesTypeAdapter)
+│   ├── subagents.py                # Parallel read-only research subagent
+│   ├── telemetry.py                # OpenTelemetry tracing & span tree renderer
+│   ├── ui.py                       # Shared Rich Markdown / diff / table helpers
+│   ├── web.py                      # Starlette + SSE local Web UI
+│   ├── worktree.py                 # Isolated Git worktree sandbox
+│   ├── plugins/                    # Dynamic plugin loader + built-in git_helper
+│   └── tools/                      # fs.py / edit.py / shell.py
+└── tests/                          # 83 unit, integration, MCP, OTel & eval tests
+```
+
+---
+
+## API Providers & Model Routing
+
+Built-in providers delegate directly to `pydantic_ai.models.infer_model()`. Pass `-m <provider>:<model_id>` or configure defaults in `~/.mini_pup/config.toml`:
+
+| Provider | Example `-m` Spec | Required Env Var |
+| :--- | :--- | :--- |
+| **DeepSeek (Default)** | `deepseek:deepseek-v4-flash` | `DEEPSEEK_API_KEY` |
+| **OpenAI** | `openai:gpt-4.1-mini` / `openai-chat:gpt-4.1-mini` | `OPENAI_API_KEY` |
+| **Anthropic** | `anthropic:claude-sonnet-4-5` | `ANTHROPIC_API_KEY` |
+| **Moonshot** | `moonshotai:kimi-k2.5` | `MOONSHOTAI_API_KEY` |
+| **Fallback Chain** | `chain:deepseek:deepseek-v4-flash,openai-chat:gpt-4.1-mini` | Both provider keys |
+
+---
+
+## CLI Usage Reference
+
+| Task | Command | Notes |
+| :--- | :--- | :--- |
+| **Interactive Pax TUI (Recommended)** | `uv run mini-pup chat` | Official `pydantic-ai-pax` TUI with `/` completion, bottom toolbar, `ApprovalRequired` picker |
+| **Resume Session** | `uv run mini-pup chat --resume` | Restores saved conversation history |
+| **Switch Model / Permission** | `uv run mini-pup chat -m anthropic:claude-sonnet-4-5 -p full` | `-p`: `read-only`, `ask` (default), `full` |
+| **Classic Scriptable REPL** | `uv run mini-pup chat --ui classic` | Lightweight Rich REPL for pipes / non-TTY |
+| **Official Pax CLI (BYOA + Web)** | `uv run pax --agent agent_lab.pax_entry:build_agent --web` | Mounts `mini-pup` directly into Pax CLI / Web UI |
+| **Single-Turn Prompt** | `uv run mini-pup ask "Explain agent.py architecture"` | Streams Markdown + multi-step tool calls |
+| **Isolated Worktree + OTel Trace** | `uv run mini-pup ask "Fix bug in calc.py" --worktree --trace` | Edits in a temporary Git worktree & prints span tree |
+| **Local SSE Web UI** | `uv run mini-pup web --host 127.0.0.1 --port 8765` | Minimal Starlette + SSE browser chat |
+| **Run 10-Task Eval Suite** | `uv run mini-pup eval -m deepseek:deepseek-v4-flash --out report.json` | Computes Pass@1, avg latency, tokens & cost |
+| **Typed Intent Classification** | `uv run mini-pup classify "Refactor config.py" --json` | Returns structured `CodeIntent` |
+| **Inspect Status / Config** | `uv run mini-pup status` / `models` / `sessions` / `mcp` / `plugins` | Lists runtime metadata and extensions |
+
+---
+
+## SWE-bench Lite Evaluation
+
+- **Option A — One-Click GitHub Actions (No Local Docker Needed)**:
+  Open **Actions → `SWE-bench Lite Eval (Docker)` → Run workflow** with `DEEPSEEK_API_KEY` configured in repo secrets ([`.github/workflows/swebench-lite.yml`](.github/workflows/swebench-lite.yml)).
+- **Option B — Local Linux / macOS / WSL2 with Docker** (full step-by-step guide in [`docs/swebench-lite-runbook.md`](docs/swebench-lite-runbook.md)):
+
+```bash
+# 1. Export official SWE-bench Lite dataset
+uv run python scripts/export_swe_bench_lite.py --out swe_bench_lite.jsonl
+
+# 2. Generate patches with mini-pup (resumable, per-instance timeout)
+uv run python scripts/run_swebench_lite.py \
+  --dataset swe_bench_lite.jsonl \
+  --repos-dir .cache/swebench-repos \
+  --model deepseek:deepseek-v4-flash \
+  --limit 10 \
+  --timeout 180 \
+  --out docs/evals/swebench_lite_sample_predictions.jsonl
+
+# 3. Score with official SWE-bench Docker harness
+python -m swebench.harness.run_evaluation \
+  --dataset_name princeton-nlp/SWE-bench_Lite \
+  --predictions_path docs/evals/swebench_lite_sample_predictions.jsonl \
+  --max_workers 4 \
+  --run_id mini-pup-v1.0.0
 ```
