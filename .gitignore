@@ -9,3 +9,8 @@ build/
 .env
 *.db
 .DS_Store
+.coverage
+htmlcov/
+.cache/
+swe_bench_lite.jsonl
+swebench_predictions.jsonl
