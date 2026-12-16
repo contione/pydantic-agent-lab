@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pydantic Agent Lab — 21 天打造迷你 Coding Agent</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #192235;
+      --border: #25314d;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #60a5fa;
+      --accent-2: #a78bfa;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --pink: #f472b6;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(1200px 600px at 15% -10%, rgba(96,165,250,.14), transparent 60%),
+                  radial-gradient(900px 500px at 85% 0%, rgba(167,139,250,.12), transparent 60%),
+                  var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      min-height: 100vh;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 32px 20px 80px; }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(145deg, rgba(25,34,53,.9), rgba(18,24,38,.95));
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 36px 32px;
+      margin-bottom: 28px;
+      position: relative;
+      overflow: hidden;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 600;
+      padding: 5px 12px; border-radius: 999px;
+      background: rgba(96,165,250,.14); color: var(--accent);
+      border: 1px solid rgba(96,165,250,.3);
+      margin-bottom: 14px;
+    }
+    .hero h1 { font-size: clamp(26px, 4vw, 38px); line-height: 1.25; margin-bottom: 12px; }
+    .hero p { color: var(--muted); max-width: 780px; font-size: 15.5px; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 10px 16px; border-radius: 10px; font-size: 14px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      cursor: pointer; transition: .18s ease;
+    }
+    .btn:hover { border-color: var(--accent); transform: translateY(-1px); text-decoration: none; }
+    .btn.primary { background: linear-gradient(135deg, #3b82f6, #8b5cf6); border-color: transparent; color: #fff; }
+
+    /* Progress & Stats */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px; margin-bottom: 24px;
+    }
+    .stat-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 18px 20px;
+    }
+    .stat-label { font-size: 12.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .stat-value { font-size: 26px; font-weight: 700; margin-top: 4px; }
+    .progress-bar {
+      width: 100%; height: 8px; border-radius: 999px;
+      background: #1e293b; overflow: hidden; margin-top: 10px;
+    }
+    .progress-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--green), var(--accent));
+      transition: width .3s ease;
+    }
+
+    /* Stack Architecture */
+    .arch {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 22px 24px; margin-bottom: 28px;
+    }
+    .arch h2 { font-size: 17px; margin-bottom: 14px; }
+    .layers {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px;
+    }
+    .layer {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 16px;
+    }
+    .layer-tag { font-size: 12px; font-weight: 700; color: var(--accent-2); margin-bottom: 4px; }
+    .layer h3 { font-size: 15px; margin-bottom: 4px; }
+    .layer p { font-size: 13px; color: var(--muted); }
+
+    /* Filters */
+    .toolbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 18px;
+    }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+    .tab {
+      padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      cursor: pointer; transition: .15s;
+    }
+    .tab.active, .tab:hover { color: var(--text); border-color: var(--accent); background: rgba(96,165,250,.12); }
+
+    /* Day Cards */
+    .days-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+      gap: 16px;
+    }
+    .day-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px;
+      display: flex; flex-direction: column; gap: 10px;
+      transition: .18s ease;
+    }
+    .day-card:hover { border-color: rgba(96,165,250,.55); transform: translateY(-2px); }
+    .day-card.done { border-color: rgba(52,211,153,.55); background: linear-gradient(180deg, rgba(52,211,153,.06), var(--surface)); }
+    .day-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .day-num {
+      font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 6px;
+      background: rgba(96,165,250,.15); color: var(--accent);
+    }
+    .phase-2 .day-num { background: rgba(52,211,153,.15); color: var(--green); }
+    .phase-3 .day-num { background: rgba(167,139,250,.15); color: var(--accent-2); }
+    .phase-4 .day-num { background: rgba(251,191,36,.15); color: var(--amber); }
+
+    .check-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+      cursor: pointer;
+    }
+    .day-card.done .check-btn { background: rgba(52,211,153,.18); border-color: var(--green); color: var(--green); }
+    .day-title { font-size: 16px; font-weight: 700; line-height: 1.35; }
+    .day-desc { font-size: 13.5px; color: var(--muted); }
+    .day-meta {
+      margin-top: auto; padding-top: 10px; border-top: 1px dashed var(--border);
+      font-size: 12.5px; color: var(--muted);
+    }
+    .day-meta strong { color: var(--text); }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+    .tag {
+      font-size: 11.5px; padding: 2px 8px; border-radius: 6px;
+      background: #1a2336; color: #b8c7e0; border: 1px solid #263350;
+    }
+
+    footer {
+      margin-top: 48px; text-align: center; color: var(--muted); font-size: 13px;
+      padding-top: 24px; border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div style="max-width:1100px;margin:16px auto 0;padding:0 20px;">
+    <a href="index.html" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid #25314d;background:#121826;color:#60a5fa;text-decoration:none;font-size:13px;">← 返回 contione 使用文档</a>
+  </div>
+  <div class="container">
+    <header class="hero">
+      <div class="badge">🐶 21-Day Hands-On Roadmap · Code Puppy 1.0 同源技术栈</div>
+      <h1>Pydantic Agent Lab</h1>
+      <p>
+        每天 30–60 分钟、1 天 1 个可运行小迭代，基于 <strong>pydantic-ai → pydantic-ai-harness → pydantic-ai-pax</strong>
+        从零构建支持多模型对话、文件编辑、Shell、MCP、Skills、Subagents、插件、沙箱、Eval 评测与 OpenTelemetry 追踪的迷你终端 Coding Agent（<code>mini-pup</code>）。
+      </p>
+      <div class="hero-actions">
+        <a class="btn primary" href="https://github.com/contione/pydantic-agent-lab" target="_blank" rel="noreferrer">GitHub 仓库</a>
+        <a class="btn" href="https://github.com/contione/pydantic-agent-lab/blob/main/LEARNING_PLAN.md" target="_blank" rel="noreferrer">Markdown 详细计划</a>
+        <button class="btn" id="resetBtn" type="button">重置本地打卡</button>
+      </div>
+    </header>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">总体进度</div>
+        <div class="stat-value"><span id="doneCount">0</span> / 21 天</div>
+        <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">核心技术栈</div>
+        <div class="stat-value" style="font-size:18px;margin-top:8px;">Pydantic AI + MCP + OTel</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">目标产物</div>
+        <div class="stat-value" style="font-size:18px;margin-top:8px;"><code>mini-pup</code> CLI + Web UI</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">下一待完成</div>
+        <div class="stat-value" id="nextDay" style="font-size:16px;margin-top:10px;color:var(--accent);">Day 1</div>
+      </div>
+    </section>
+
+    <section class="arch">
+      <h2>🏗️ 三层框架演进路线（对标 Code Puppy 1.0）</h2>
+      <div class="layers">
+        <div class="layer">
+          <div class="layer-tag">LAYER 1 · 核心 SDK（Day 1–11）</div>
+          <h3>pydantic-ai</h3>
+          <p>强类型 Agent、多模型统一抽象、流式输出、依赖注入、工具调用、FallbackModel、OTel 追踪。</p>
+        </div>
+        <div class="layer">
+          <div class="layer-tag">LAYER 2 · 能力编排层（Day 12–16）</div>
+          <h3>pydantic-ai-harness</h3>
+          <p>Coding Agent 通用能力：AGENTS.md、Skills 按需加载、MCP 协议、Subagent 并行委派、上下文压缩。</p>
+        </div>
+        <div class="layer">
+          <div class="layer-tag">LAYER 3 · 产品运行时（Day 17–21）</div>
+          <h3>pydantic-ai-pax / Code Puppy</h3>
+          <p>自定义插件体系、Git Worktree / 沙箱隔离、自动化 Eval 评测、交互 TUI + 本地 Web UI 发布。</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <div class="tabs" id="phaseTabs">
+        <button class="tab active" data-phase="all">全部 21 天</button>
+        <button class="tab" data-phase="1">Phase 1 · 核心引擎 (1–5)</button>
+        <button class="tab" data-phase="2">Phase 2 · Coding 核心 (6–11)</button>
+        <button class="tab" data-phase="3">Phase 3 · 生态协议 (12–16)</button>
+        <button class="tab" data-phase="4">Phase 4 · 生产进阶 (17–21)</button>
+      </div>
+    </div>
+
+    <main class="days-grid" id="daysGrid"></main>
+
+    <footer>
+      Built with ❤️ for daily iterative Agent engineering · <a href="https://github.com/contione/pydantic-agent-lab" target="_blank" rel="noreferrer">contione/pydantic-agent-lab</a>
+    </footer>
+  </div>
+
+  <script>
+    const DAYS = [
+      { day: 1, phase: 1, title: "脚手架与第一个 pydantic-ai Agent", desc: "理解 Agent、Model、RunResult 最小闭环，实现 mini-pup ask 单轮对话并打印 token 用量。", goal: "终端跑通 DeepSeek / OpenAI-Compatible 对话", tags: ["Agent", "RunResult", "uv"], doc: "https://github.com/contione/pydantic-agent-lab/blob/feat/day-01-first-agent/docs/days/day-01.md" },
+      { day: 2, phase: 1, title: "多模型工厂与安全密钥管理", desc: "参考 Code Puppy 1.0 实现 provider:model_id 解析、自定义 base_url 与环境变量/密钥库解耦。", goal: "自由切换 DeepSeek / GPT / Claude / Kimi", tags: ["ModelFactory", "base_url", "Secrets"] },
+      { day: 3, phase: 1, title: "流式输出与 Rich 终端渲染", desc: "掌握 agent.run_stream() / agent.iter() 异步事件流，实现实时 Markdown 渲染与 Ctrl+C 中断。", goal: "丝滑流式输出与状态栏耗时展示", tags: ["Streaming", "Rich", "Async"] },
+      { day: 4, phase: 1, title: "结构化输出与依赖注入（RunContext）", desc: "掌握 output_type=BaseModel 强类型校验与 deps_type=WorkspaceDeps 依赖注入。", goal: "完成结构化代码意图分类器 + pytest", tags: ["BaseModel", "RunContext", "Deps"] },
+      { day: 5, phase: 1, title: "交互式 REPL 与斜杠命令路由", desc: "传递 message_history 实现多轮对话，支持 /help、/model、/clear、/cost、/exit。", goal: "mini-pup chat 完整交互闭环", tags: ["REPL", "History", "Slash Commands"] },
+
+      { day: 6, phase: 2, title: "只读工作区工具（fs & grep）", desc: "用 @agent.tool 实现 list_dir、read_file、grep_search，带路径穿越防护与输出截断。", goal: "Agent 自主阅读仓库并回答架构问题", tags: ["@agent.tool", "FS", "Grep"] },
+      { day: 7, phase: 2, title: "文件写入与精准 Diff 编辑", desc: "实现 write_file 与基于搜索替换的 edit_file，终端彩色展示 Unified Diff。", goal: "Agent 自主修改代码并跑通单测", tags: ["edit_file", "Unified Diff"] },
+      { day: 8, phase: 2, title: "Shell 执行与三级权限审批", desc: "异步执行命令 + 超时控制 + read-only / ask / full 三档权限确认机制。", goal: "危险命令弹窗拦截，安全命令自动执行", tags: ["Shell", "HITL", "Permissions"] },
+      { day: 9, phase: 2, title: "SQLite 会话持久化与 /resume", desc: "用 ModelMessagesTypeAdapter 序列化消息历史存入 SQLite，支持 /sessions 与 /resume。", goal: "重启终端无损恢复历史上下文", tags: ["SQLite", "Resume", "Persistence"] },
+      { day: 10, phase: 2, title: "上下文窗口监控与自动压缩", desc: "实时计算上下文占用百分比，实现 /compact 手动与超阈值自动摘要压缩。", goal: "长对话自动瘦身且不丢关键上下文", tags: ["Compaction", "Context Window"] },
+      { day: 11, phase: 2, title: "费用估算与 FallbackModel 降级链", desc: "接入 genai-prices 输出 /cost 与 /usage 明细表，配置主备模型自动故障切换。", goal: "主模型失败无缝切到备用模型", tags: ["genai-prices", "FallbackModel"] },
+
+      { day: 12, phase: 3, title: "AGENTS.md 自动发现与动态指令", desc: "用 @agent.instructions 动态拼装全局规则 + 仓库 AGENTS.md + 环境信息。", goal: "放入 AGENTS.md 即自动生效", tags: ["AGENTS.md", "Instructions"] },
+      { day: 13, phase: 3, title: "SKILL.md 技能系统（按需加载）", desc: "启动只注入 frontmatter 索引，触发时由 load_skill 按需加载完整技能文档。", goal: "内置 code-review 技能并成功触发", tags: ["Skills", "Frontmatter", "Lazy Load"] },
+      { day: 14, phase: 3, title: "MCP 客户端接入（Stdio / HTTP）", desc: "接入 pydantic-ai 原生 MCPServerStdio / StreamableHTTP，支持 /mcp 管理与延迟加载。", goal: "成功挂载外部 MCP Server 并调用工具", tags: ["MCP", "defer_loading"] },
+      { day: 15, phase: 3, title: "Subagent 子 Agent 并行委派", desc: "实现只读 Research Subagent 并发调研不同模块，独立轻量模型运行不污染主上下文。", goal: "并发派发 2 个子任务并汇总结论", tags: ["Subagents", "Parallel", "Multi-Agent"] },
+      { day: 16, phase: 3, title: "源码拆解 Harness & Pax 架构", desc: "对照 Code Puppy 1.0 源码，把 mini-pup 核心能力重构为标准 Capability 模块。", goal: "沉淀一篇架构对比技术笔记", tags: ["Harness", "Pax", "Capability"] },
+
+      { day: 17, phase: 4, title: "自定义插件系统（Plugin Loader）", desc: "支持从 ~/.mini_pup/plugins/ 动态发现、启停插件，编写示例 git-helper 插件。", goal: "不改主代码，热插拔扩展新能力", tags: ["Plugins", "/plugins"] },
+      { day: 18, phase: 4, title: "安全沙箱与 Git Worktree 隔离", desc: "实现 mini-pup -w 自动创建独立 Git worktree 改代码，退出时提示合并或清理。", goal: "隔离改代码，主分支零污染", tags: ["Worktree", "Sandbox"] },
+      { day: 19, phase: 4, title: "Agent 自动化评测（Eval）与回归", desc: "用 TestModel 做确定性单测 + 5 个真实编码评测任务统计通过率与成本。", goal: "一键跑出评测报告与回归基线", tags: ["Evals", "TestModel", "Pytest"] },
+      { day: 20, phase: 4, title: "OpenTelemetry（OTel）可观测性", desc: "接入 Agent.instrument_all() 与自定义工具 Span，追踪每次 LLM 与工具耗时。", goal: "可视化查看完整多步 Trace 链路", tags: ["OpenTelemetry", "Tracing", "Logfire"] },
+      { day: 21, phase: 4, title: "打包发布、极简 Web UI 与复盘", desc: "补齐极简 FastAPI/SSE Web 界面、GitHub Actions CI、uv tool install 打包与 v1.0.0。", goal: "完整可安装成品上线 + 21 天复盘", tags: ["Web UI", "CI/CD", "Release v1.0"] }
+    ];
+
+    const STORAGE_KEY = "pydantic_agent_lab_done_v1";
+    let doneSet = new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"));
+    let activePhase = "all";
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([...doneSet]));
+    }
+
+    function render() {
+      const grid = document.getElementById("daysGrid");
+      const filtered = activePhase === "all" ? DAYS : DAYS.filter(d => String(d.phase) === activePhase);
+      grid.innerHTML = filtered.map(d => {
+        const done = doneSet.has(d.day);
+        return `
+          <article class="day-card phase-${d.phase} ${done ? "done" : ""}">
+            <div class="day-head">
+              <span class="day-num">Day ${d.day} · Phase ${d.phase}</span>
+              <button class="check-btn" data-day="${d.day}" type="button">
+                ${done ? "✓ 已完成" : "○ 打卡"}
+              </button>
+            </div>
+            <h3 class="day-title">${d.title}</h3>
+            <p class="day-desc">${d.desc}</p>
+            <div class="tags">${d.tags.map(t => `<span class="tag">${t}</span>`).join("")}</div>
+            <div class="day-meta">
+              <strong>验收：</strong>${d.goal}
+              ${d.doc ? `<div style="margin-top:6px;"><a href="${d.doc}" target="_blank" rel="noreferrer">📄 查看本日详细文档 & 变更说明 →</a></div>` : ""}
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      const count = doneSet.size;
+      document.getElementById("doneCount").textContent = count;
+      document.getElementById("progressFill").style.width = `${Math.round((count / DAYS.length) * 100)}%`;
+      const next = DAYS.find(d => !doneSet.has(d.day));
+      document.getElementById("nextDay").textContent = next ? `Day ${next.day} · ${next.title.slice(0, 14)}…` : "🎉 全部通关！";
+    }
+
+    document.getElementById("daysGrid").addEventListener("click", (e) => {
+      const btn = e.target.closest(".check-btn");
+      if (!btn) return;
+      const day = Number(btn.dataset.day);
+      if (doneSet.has(day)) doneSet.delete(day); else doneSet.add(day);
+      save();
+      render();
+    });
+
+    document.getElementById("phaseTabs").addEventListener("click", (e) => {
+      const tab = e.target.closest(".tab");
+      if (!tab) return;
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      tab.classList.add("active");
+      activePhase = tab.dataset.phase;
+      render();
+    });
+
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      if (confirm("确定要重置本地 21 天打卡记录吗？")) {
+        doneSet.clear();
+        save();
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
