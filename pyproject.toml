@@ -28,7 +28,7 @@ dev = [
 ]
 
 [project.scripts]
-contione-ai = "agent_lab.cli:app"
+contione = "agent_lab.cli:app"
 mini-pup = "agent_lab.cli:app"
 
 [[tool.uv.index]]

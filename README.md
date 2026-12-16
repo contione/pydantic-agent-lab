@@ -1,5 +1,5 @@
 <p align="center">
-  <h1 align="center">🐶 contione-ai (mini-pup)</h1>
+  <h1 align="center">🐶 contione (mini-pup)</h1>
   <p align="center">
     <em>A strongly-typed, capability-driven Python coding agent in ~5,000 lines on top of <code>pydantic-ai</code> &amp; <code>pydantic-ai-pax</code>.</em>
   </p>
@@ -35,7 +35,7 @@
 
 ## What is this?
 
-**`mini-pup`** is a clean, readable, production-minded Python Coding Agent built over a 21-day iterative roadmap on top of the **Pydantic AI** stack (`pydantic-ai` v2 + `pydantic-ai-pax`, aligned with Code Puppy 1.0):
+**`contione`** (`mini-pup`) is a clean, readable, production-minded Python Coding Agent built over a 21-day iterative roadmap on top of the **Pydantic AI** stack (`pydantic-ai` v2 + `pydantic-ai-pax`):
 
 - **Framework-first (~5,038 lines across 27 modules)** — Delegates provider inference (`infer_model`), model fallback (`FallbackModel`), MCP (`MCPToolset`), composable capabilities (`AbstractCapability`), OpenTelemetry (`Agent.instrument_all`), and streaming terminal UI (`pydantic-ai-pax`) directly to official primitives instead of reinventing infrastructure.
 - **Full Coding Agent Loop** — Read/search workspace files, exact search/replace unified-diff editing, guarded async shell execution with `ApprovalRequired` HITL confirmation, SQLite session persistence, auto-compaction, `AGENTS.md` rule injection, `SKILL.md` on-demand skills, parallel read-only subagents, Git worktree sandboxing, and local SSE Web UI.
@@ -50,14 +50,14 @@ git clone https://github.com/contione/pydantic-agent-lab.git
 cd pydantic-agent-lab
 uv sync --extra dev
 $env:DEEPSEEK_API_KEY = "sk-..."     # default model: deepseek:deepseek-v4-flash
-uv run contione-ai                   # launches official Pydantic AI Pax TUI directly!
+uv run contione                      # launches official Pydantic AI Pax TUI directly!
 ```
 
-Or install globally as a CLI tool (both `contione-ai` and `mini-pup` are installed):
+Or install globally as a CLI tool (both `contione` and `mini-pup` are installed):
 
 ```powershell
 uv tool install .
-contione-ai                          # no subcommand -> enters Pax TUI directly
+contione                             # no subcommand -> enters Pax TUI directly
 ```
 
 ---
@@ -72,7 +72,7 @@ All live evaluations below were run with **`mini-pup v1.0.0`** using **`deepseek
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
 | **Official SWE-bench Lite (Docker Harness)** | First 10 official instances (`astropy` ×6, `django` ×4) in isolated Linux Docker containers | 27 modules (~5,038 LOC) | 10 | **9** | **90.0%** | [Actions Run #49823349622](https://github.com/contione/pydantic-agent-lab/actions/runs/49823349622) · [JSON Report](docs/evals/swebench_lite_docker_10_report.json) |
 | **SWE-bench Lite (Local Pure-Python Sample)** | 5 modern Python 3.11+ instances (`flask` ×3, `pytest` ×2) verified via official `test_patch` | 27 modules (~5,038 LOC) | 5 | **4** | **80.0%** | [Sample Predictions](docs/evals/swebench_lite_sample_predictions.jsonl) |
-| **Built-in Coding Eval** (`contione-ai eval`) | 10 multi-category tasks (multi-file fix, API migration, LRU, parser debug, SQLi audit) | 27 modules (~5,038 LOC) | 10 | **10** | **100.0%** | [v1.0.0 Eval JSON](docs/evals/v1.0.0-eval-report.json) (6.63s avg / `$0.0083` total) |
+| **Built-in Coding Eval** (`contione eval`) | 10 multi-category tasks (multi-file fix, API migration, LRU, parser debug, SQLi audit) | 27 modules (~5,038 LOC) | 10 | **10** | **100.0%** | [v1.0.0 Eval JSON](docs/evals/v1.0.0-eval-report.json) (6.63s avg / `$0.0083` total) |
 
 ### 2. Official SWE-bench Lite Docker Harness Breakdown (9 / 10 = 90.0%)
 

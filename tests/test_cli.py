@@ -1,4 +1,4 @@
-"""Smoke tests for contione-ai / mini-pup CLI."""
+"""Smoke tests for contione / mini-pup CLI."""
 
 from __future__ import annotations
 

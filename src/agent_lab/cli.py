@@ -48,8 +48,8 @@ from agent_lab.worktree import (
 )
 
 app = typer.Typer(
-    name="contione-ai",
-    help="contione-ai (mini-pup): a strongly-typed Coding Agent built on pydantic-ai & Pax.",
+    name="contione",
+    help="contione (mini-pup): a strongly-typed Coding Agent built on pydantic-ai & Pax.",
     invoke_without_command=True,
 )
 console = Console()
