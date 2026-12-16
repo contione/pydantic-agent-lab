@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
 import sys
 import tempfile
 import time
@@ -443,3 +444,46 @@ def load_swebench_instances(jsonl_path: Path, *, limit: int | None = None) -> li
         if limit is not None and len(instances) >= limit:
             break
     return instances
+
+
+def _run_git(repo_dir: Path, *args: str) -> str:
+    """Run a git command inside `repo_dir` and return its stdout."""
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=repo_dir,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout
+
+
+def prepare_repo_checkout(repo_slug: str, base_commit: str, repos_dir: Path) -> Path:
+    """Clone `repo_slug` on first use and hard-reset it to `base_commit`.
+
+    The clone is reused across instances, so the reset must also clear any
+    intent-to-add index entries left behind by :func:`extract_repo_patch`.
+    """
+    repos_dir.mkdir(parents=True, exist_ok=True)
+    repo_dir = repos_dir / repo_slug.replace("/", "__")
+    if not (repo_dir / ".git").exists():
+        subprocess.run(
+            ["git", "clone", f"https://github.com/{repo_slug}.git", str(repo_dir)],
+            check=True,
+        )
+    _run_git(repo_dir, "checkout", "--force", base_commit)
+    _run_git(repo_dir, "reset", "--hard", base_commit)
+    _run_git(repo_dir, "clean", "-fdx")
+    return repo_dir
+
+
+def extract_repo_patch(repo_dir: Path) -> str:
+    """Return the agent's full `git diff` against `HEAD`, including new files.
+
+    Plain `git diff` only reports tracked modifications, which would silently drop
+    every file the agent created with `write_file`. Marking untracked files as
+    intent-to-add first makes them appear in the diff (and still respects
+    `.gitignore`, so build artifacts stay out of the prediction).
+    """
+    _run_git(repo_dir, "add", "--all", "--intent-to-add")
+    return _run_git(repo_dir, "diff", "HEAD")

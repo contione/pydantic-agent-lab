@@ -33,20 +33,7 @@ jobs:
           uv pip install datasets swebench
 
       - name: Export SWE-bench Lite dataset to JSONL
-        run: |
-          uv run python -c "
-          import json
-          from datasets import load_dataset
-          ds = load_dataset('princeton-nlp/SWE-bench_Lite', split='test')
-          with open('swe_bench_lite.jsonl', 'w', encoding='utf-8') as f:
-              for row in ds:
-                  f.write(json.dumps({
-                      'instance_id': row['instance_id'],
-                      'repo': row['repo'],
-                      'base_commit': row['base_commit'],
-                      'problem_statement': row['problem_statement'],
-                  }) + '\n')
-          "
+        run: uv run python scripts/export_swe_bench_lite.py --out swe_bench_lite.jsonl
 
       - name: Generate patches with mini-pup
         env:
