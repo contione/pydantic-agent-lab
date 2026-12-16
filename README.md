@@ -45,19 +45,28 @@
 
 ## Quick Start
 
+Run directly with `uvx` (zero clone) or install globally:
+
+```powershell
+$env:DEEPSEEK_API_KEY = "sk-..."     # default model: deepseek:deepseek-v4-flash
+
+# Option 1: PyPI (once published)
+uvx contione                         # ephemeral launch -> Pax TUI
+uv tool install contione             # global install -> run `contione` anywhere
+
+# Option 2: Direct from GitHub (works immediately)
+uvx --from git+https://github.com/contione/pydantic-agent-lab.git contione
+uv tool install git+https://github.com/contione/pydantic-agent-lab.git
+contione
+```
+
+Or develop locally:
+
 ```powershell
 git clone https://github.com/contione/pydantic-agent-lab.git
 cd pydantic-agent-lab
 uv sync --extra dev
-$env:DEEPSEEK_API_KEY = "sk-..."     # default model: deepseek:deepseek-v4-flash
-uv run contione                      # launches official Pydantic AI Pax TUI directly!
-```
-
-Or install globally as a CLI tool (both `contione` and `mini-pup` are installed):
-
-```powershell
-uv tool install .
-contione                             # no subcommand -> enters Pax TUI directly
+uv run contione
 ```
 
 ---
