@@ -8,9 +8,13 @@ on:
         required: true
         default: "deepseek:deepseek-v4-flash"
       limit:
-        description: "Max SWE-bench Lite instances to evaluate (e.g. 10 or 300)"
+        description: "Max SWE-bench Lite instances to generate (ignored when predictions_path is set)"
         required: true
         default: "10"
+      predictions_path:
+        description: "Optional existing predictions JSONL path in repo to score directly (skips LLM generation)"
+        required: false
+        default: ""
 
 jobs:
   swebench-lite:
@@ -39,9 +43,11 @@ jobs:
           uv pip install datasets swebench
 
       - name: Export SWE-bench Lite dataset to JSONL
+        if: inputs.predictions_path == ''
         run: uv run --no-sync python scripts/export_swe_bench_lite.py --out swe_bench_lite.jsonl
 
       - name: Generate patches with contione
+        if: inputs.predictions_path == ''
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -55,15 +61,62 @@ jobs:
             --timeout 180 \
             --out swebench_predictions.jsonl
 
-      - name: Run official SWE-bench Lite Docker evaluation
+      - name: Use existing predictions file
+        if: inputs.predictions_path != ''
+        run: cp "${{ inputs.predictions_path }}" swebench_predictions.jsonl
+
+      - name: Run official SWE-bench Lite Docker evaluation (batched with disk cleanup)
         run: |
-          uv run --no-sync python -m swebench.harness.run_evaluation \
-            --dataset_name SWE-bench/SWE-bench_Lite \
-            --predictions_path swebench_predictions.jsonl \
-            --max_workers 2 \
-            --cache_level none \
-            --clean True \
-            --run_id "contione-${{ github.run_id }}"
+          uv run --no-sync python - <<'PY'
+          import json, pathlib, subprocess, sys
+
+          preds_file = pathlib.Path("swebench_predictions.jsonl")
+          rows = [json.loads(l) for l in preds_file.read_text(encoding="utf-8").splitlines() if l.strip()]
+          ids = [r["instance_id"] for r in rows]
+          batch_size = 15
+          run_prefix = "contione-${{ github.run_id }}"
+
+          all_resolved, all_unresolved, all_error = [], [], []
+          for idx in range(0, len(ids), batch_size):
+              chunk = ids[idx : idx + batch_size]
+              batch_no = idx // batch_size + 1
+              run_id = f"{run_prefix}-b{batch_no}"
+              print(f"=== Batch {batch_no}: {len(chunk)} instances ({chunk[0]} .. {chunk[-1]}) ===", flush=True)
+              subprocess.run(
+                  [
+                      sys.executable, "-m", "swebench.harness.run_evaluation",
+                      "--dataset_name", "SWE-bench/SWE-bench_Lite",
+                      "--predictions_path", str(preds_file),
+                      "--instance_ids", *chunk,
+                      "--max_workers", "4",
+                      "--run_id", run_id,
+                  ],
+                  check=True,
+              )
+              # Parse batch report
+              reports = list(pathlib.Path(".").glob(f"*{run_id}.json"))
+              if reports:
+                  rep = json.loads(reports[0].read_text(encoding="utf-8"))
+                  all_resolved.extend(rep.get("resolved_ids", []))
+                  all_unresolved.extend(rep.get("unresolved_ids", []))
+                  all_error.extend(rep.get("error_ids", []))
+              # Reclaim Docker disk space before next batch
+              subprocess.run(["docker", "system", "prune", "-af"], check=False)
+
+          summary = {
+              "submitted_instances": len(ids),
+              "resolved_instances": len(all_resolved),
+              "unresolved_instances": len(all_unresolved),
+              "error_instances": len(all_error),
+              "resolved_rate_pct": round(len(all_resolved) / len(ids) * 100, 2) if ids else 0.0,
+              "resolved_ids": sorted(all_resolved),
+              "unresolved_ids": sorted(all_unresolved),
+              "error_ids": sorted(all_error),
+          }
+          out_path = pathlib.Path(f"{run_prefix}-summary.json")
+          out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+          print("FINAL SUMMARY:", json.dumps(summary, indent=2), flush=True)
+          PY
 
       - name: Upload SWE-bench Lite artifacts
         uses: actions/upload-artifact@v4
@@ -72,5 +125,6 @@ jobs:
           name: swebench-lite-results-${{ github.run_id }}
           path: |
             swebench_predictions.jsonl
-            *.json
+            *-summary.json
+            *contione-*.json
             logs/run_evaluation/
