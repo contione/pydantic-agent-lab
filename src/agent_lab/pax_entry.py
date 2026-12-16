@@ -80,6 +80,30 @@ def build_agent() -> tuple[Agent[WorkspaceDeps, str], WorkspaceDeps]:
     return build_pax_agent()
 
 
+def print_contione_banner(console: Console) -> None:
+    """Render the Contione `ansi_shadow` gradient banner matching Pax's visual theme."""
+    from pydantic_ai_pax.ui.rendering import theme
+    from pyfiglet import Figlet
+    from rich.text import Text
+
+    banner = Figlet(font="ansi_shadow", width=200).renderText("Contione")
+    lines = banner.splitlines()
+    with theme.branded():
+        if console.width < max((len(line) for line in lines), default=0):
+            console.print("Contione", style=theme.LOGO)
+            return
+        for index, line in enumerate(lines):
+            console.print(Text(line, style=theme.BANNER[min(index // 2, 2)]))
+
+
+def _apply_contione_branding() -> None:
+    """Swap Pax's startup & /clear ASCII banner to Contione."""
+    from pydantic_ai_pax.ui.rendering import branding, welcome
+
+    branding.print_banner = print_contione_banner
+    welcome.print_banner = print_contione_banner
+
+
 def launch_pax_tui(
     agent: Agent[WorkspaceDeps, str],
     *,
@@ -87,9 +111,11 @@ def launch_pax_tui(
     resume: str | None = None,
     console: Console | None = None,
 ) -> None:
-    """Launch the official Pydantic AI Pax streaming terminal UI for mini-pup."""
+    """Launch the official Pydantic AI Pax streaming terminal UI branded as Contione."""
     from pydantic_ai_pax import DEFAULT_PLUGINS
     from pydantic_ai_pax import chat as pax_chat
+
+    _apply_contione_branding()
 
     asyncio.run(
         pax_chat(

@@ -117,3 +117,16 @@ async def test_pax_approval_handler_defers_and_skips_when_approved(tmp_path: Pat
     out = await run_shell(ctx_approved, "echo approved_ok")
     assert "exit_code=0" in out
     assert "approved_ok" in out
+
+
+def test_print_contione_banner_renders_ascii_and_narrow_fallback() -> None:
+    from rich.console import Console
+
+    wide = Console(record=True, width=120)
+    pax_entry.print_contione_banner(wide)
+    wide_text = wide.export_text()
+    assert "██████" in wide_text
+
+    narrow = Console(record=True, width=20)
+    pax_entry.print_contione_banner(narrow)
+    assert "Contione" in narrow.export_text()
