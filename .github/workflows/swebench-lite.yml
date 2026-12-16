@@ -33,7 +33,7 @@ jobs:
           uv pip install datasets swebench
 
       - name: Export SWE-bench Lite dataset to JSONL
-        run: uv run python scripts/export_swe_bench_lite.py --out swe_bench_lite.jsonl
+        run: uv run --no-sync python scripts/export_swe_bench_lite.py --out swe_bench_lite.jsonl
 
       - name: Generate patches with mini-pup
         env:
@@ -41,16 +41,17 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          uv run python scripts/run_swebench_lite.py \
+          uv run --no-sync python scripts/run_swebench_lite.py \
             --dataset swe_bench_lite.jsonl \
             --repos-dir /tmp/swebench-repos \
             --model "${{ inputs.model }}" \
             --limit "${{ inputs.limit }}" \
+            --timeout 180 \
             --out swebench_predictions.jsonl
 
       - name: Run official SWE-bench Lite Docker evaluation
         run: |
-          uv run python -m swebench.harness.run_evaluation \
+          uv run --no-sync python -m swebench.harness.run_evaluation \
             --dataset_name princeton-nlp/SWE-bench_Lite \
             --predictions_path swebench_predictions.jsonl \
             --max_workers 4 \
@@ -64,3 +65,4 @@ jobs:
           path: |
             swebench_predictions.jsonl
             *.json
+            logs/run_evaluation/
