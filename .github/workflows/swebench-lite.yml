@@ -15,7 +15,13 @@ on:
 jobs:
   swebench-lite:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
+      - name: Free extra runner disk space for large Docker runs
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift || true
+          df -h
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -54,8 +60,10 @@ jobs:
           uv run --no-sync python -m swebench.harness.run_evaluation \
             --dataset_name SWE-bench/SWE-bench_Lite \
             --predictions_path swebench_predictions.jsonl \
-            --max_workers 4 \
-            --run_id "mini-pup-${{ github.run_id }}"
+            --max_workers 2 \
+            --cache_level none \
+            --clean True \
+            --run_id "contione-${{ github.run_id }}"
 
       - name: Upload SWE-bench Lite artifacts
         uses: actions/upload-artifact@v4
