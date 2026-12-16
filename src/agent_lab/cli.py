@@ -48,11 +48,18 @@ from agent_lab.worktree import (
 )
 
 app = typer.Typer(
-    name="mini-pup",
-    help="A 21-day hands-on mini Coding Agent built on pydantic-ai.",
-    no_args_is_help=True,
+    name="contione-ai",
+    help="contione-ai (mini-pup): a strongly-typed Coding Agent built on pydantic-ai & Pax.",
+    invoke_without_command=True,
 )
 console = Console()
+
+
+@app.callback()
+def _default_to_chat(ctx: typer.Context) -> None:
+    """Launch interactive chat TUI when invoked without a subcommand."""
+    if ctx.invoked_subcommand is None:
+        chat()
 
 
 def resolve_model(
