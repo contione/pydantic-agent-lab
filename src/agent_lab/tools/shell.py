@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+import sys
 from typing import Literal
 
 from pydantic_ai import RunContext
@@ -85,6 +87,49 @@ def classify_command(command: str) -> CommandRisk:
     return "normal"
 
 
+_SENSITIVE_ENV_SUFFIXES: tuple[str, ...] = ("_API_KEY", "_AUTH_TOKEN")
+_SENSITIVE_ENV_EXACT: frozenset[str] = frozenset(
+    {
+        "DEEPSEEK_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "MOONSHOTAI_API_KEY",
+        "LOGFIRE_TOKEN",
+    }
+)
+
+
+def _sanitized_shell_env() -> dict[str, str]:
+    """Return a copy of the process environment stripped of LLM provider API keys."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k.upper() not in _SENSITIVE_ENV_EXACT
+        and not k.upper().endswith(_SENSITIVE_ENV_SUFFIXES)
+    }
+
+
+async def _terminate_process_tree(proc: asyncio.subprocess.Process) -> None:
+    """Kill the subprocess and its descendants (avoiding orphan cmd.exe children on Windows)."""
+    if sys.platform == "win32" and proc.pid:
+        killer = await asyncio.create_subprocess_exec(
+            "taskkill",
+            "/F",
+            "/T",
+            "/PID",
+            str(proc.pid),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        await killer.wait()
+    else:
+        proc.kill()
+    await proc.wait()
+
+
 def _truncate_output(text: str, limit: int = MAX_SHELL_OUTPUT_CHARS) -> str:
     if len(text) <= limit:
         return text
@@ -128,7 +173,7 @@ async def run_shell(
         return f"Error: working directory '{cwd}' does not exist or is not a directory."
 
     risk = classify_command(cleaned)
-    mode = ctx.deps.permission_mode
+    mode = ctx.deps.effective_permission_mode
 
     if mode == "read-only" and risk != "safe":
         return (
@@ -147,6 +192,7 @@ async def run_shell(
     proc = await asyncio.create_subprocess_shell(
         cleaned,
         cwd=str(workdir),
+        env=_sanitized_shell_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -157,8 +203,7 @@ async def run_shell(
             timeout=clamped_timeout,
         )
     except TimeoutError:
-        proc.kill()
-        await proc.wait()
+        await _terminate_process_tree(proc)
         return f"Error: command timed out after {clamped_timeout}s: `{cleaned}`"
 
     stdout_text = _truncate_output(stdout_bytes.decode("utf-8", errors="replace").strip())

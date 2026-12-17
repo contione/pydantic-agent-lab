@@ -69,7 +69,7 @@ def test_load_mcp_config_and_build_toolsets_respects_enabled_and_deferred(tmp_pa
 
     eager = build_mcp_toolsets(loaded, include_deferred=False)
     assert len(eager) == 1
-    assert eager[0].id == "mcp:local-stdio"
+    assert eager[0].id == "mcp-local-stdio"
 
     all_enabled = build_mcp_toolsets(loaded, include_deferred=True)
     assert len(all_enabled) == 2

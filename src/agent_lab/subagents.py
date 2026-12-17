@@ -29,6 +29,7 @@ def create_research_subagent(model: Model | str) -> Agent[WorkspaceDeps, str]:
         deps_type=WorkspaceDeps,
         instructions=_RESEARCH_SUBAGENT_INSTRUCTIONS,
         toolsets=[readonly_fs_toolset],
+        retries=3,
     )
 
 
@@ -120,7 +121,14 @@ async def delegate_parallel_tasks(
         )
         return f"### Subagent #{index} ({brief})\n{result.output}"
 
-    reports = await asyncio.gather(
-        *(_run_one(idx, brief) for idx, brief in enumerate(cleaned_tasks, start=1))
+    raw_results = await asyncio.gather(
+        *(_run_one(idx, brief) for idx, brief in enumerate(cleaned_tasks, start=1)),
+        return_exceptions=True,
     )
+    reports: list[str] = []
+    for idx, (brief, item) in enumerate(zip(cleaned_tasks, raw_results, strict=True), start=1):
+        if isinstance(item, BaseException):
+            reports.append(f"### Subagent #{idx} ({brief})\nError: {item}")
+        else:
+            reports.append(item)
     return "\n\n".join(reports)

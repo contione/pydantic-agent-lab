@@ -100,10 +100,10 @@ def build_mcp_toolsets(
 
         if entry.url:
             transport = StreamableHttpTransport(url=entry.url, headers=entry.headers)
-            toolsets.append(MCPToolset(transport, id=f"mcp:{name}"))
+            toolsets.append(MCPToolset(transport, id=f"mcp-{name}"))
         elif entry.command:
             transport = StdioTransport(command=entry.command, args=entry.args, env=entry.env)
-            toolsets.append(MCPToolset(transport, id=f"mcp:{name}"))
+            toolsets.append(MCPToolset(transport, id=f"mcp-{name}"))
         else:
             raise ValueError(
                 f"MCP server '{name}' must specify either `command` (stdio) or `url` (HTTP)."

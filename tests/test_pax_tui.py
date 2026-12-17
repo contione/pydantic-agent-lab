@@ -95,7 +95,10 @@ async def test_pax_approval_handler_defers_and_skips_when_approved(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    monkeypatch.setattr(pax_entry, "_pax_is_full_access", lambda: False)
+    from agent_lab.tools.edit import write_file
+    from agent_lab.tools.shell import _sanitized_shell_env
+
+    monkeypatch.setattr(pax_entry, "_pax_permission_mode", lambda _fallback="ask": "ask")
     _, deps = pax_entry.build_pax_agent(
         workspace=tmp_path,
         permission="ask",
@@ -112,13 +115,19 @@ async def test_pax_approval_handler_defers_and_skips_when_approved(
     with pytest.raises(ApprovalRequired):
         await run_shell(ctx_unapproved, "echo hi | findstr hi")
 
+    # Switching Pax `/permissions read-only` blocks write_file immediately
+    monkeypatch.setattr(pax_entry, "_pax_permission_mode", lambda _fallback="ask": "read-only")
+    ro_out = write_file(ctx_unapproved, "blocked.txt", "nope")
+    assert "read-only" in ro_out
+    assert not (tmp_path / "blocked.txt").exists()
+
     # Switching Pax `/permissions full` immediately allows execution without re-prompting
-    monkeypatch.setattr(pax_entry, "_pax_is_full_access", lambda: True)
+    monkeypatch.setattr(pax_entry, "_pax_permission_mode", lambda _fallback="ask": "full")
     full_out = await run_shell(ctx_unapproved, "echo full_access_ok")
     assert "exit_code=0" in full_out
     assert "full_access_ok" in full_out
 
-    monkeypatch.setattr(pax_entry, "_pax_is_full_access", lambda: False)
+    monkeypatch.setattr(pax_entry, "_pax_permission_mode", lambda _fallback="ask": "ask")
     ctx_approved = RunContext(
         deps=deps,
         model=TestModel(call_tools=[]),
@@ -128,6 +137,13 @@ async def test_pax_approval_handler_defers_and_skips_when_approved(
     out = await run_shell(ctx_approved, "echo approved_ok")
     assert "exit_code=0" in out
     assert "approved_ok" in out
+
+    # Shell env strips LLM API keys
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-secret-test")
+    monkeypatch.setenv("CUSTOM_SAFE_VAR", "ok")
+    env = _sanitized_shell_env()
+    assert "DEEPSEEK_API_KEY" not in env
+    assert env["CUSTOM_SAFE_VAR"] == "ok"
 
 
 def test_print_contione_banner_renders_ascii_and_narrow_fallback() -> None:
