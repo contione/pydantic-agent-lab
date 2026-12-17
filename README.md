@@ -94,7 +94,7 @@ Delegates directly to `pydantic_ai.models.infer_model()`. Pass `-m <provider>:<m
 | Command | Description |
 | :--- | :--- |
 | `contione` | Launch interactive Pydantic AI Pax TUI (default) |
-| `contione chat --resume` | Resume a saved session (`--ui classic` for piped REPL) |
+| `contione chat --resume <id>` | Resume a saved session (`--ui classic` for piped REPL) |
 | `contione ask "<prompt>"` | Single-turn streaming execution (`--worktree`, `--trace`, `-m`, `-p`) |
 | `contione web` | Start minimal local Starlette + SSE web UI |
 | `contione eval -m <spec>` | Run 10-task coding benchmark and emit Pass@1 / cost JSON |

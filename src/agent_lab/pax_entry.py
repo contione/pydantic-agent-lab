@@ -96,10 +96,14 @@ def build_pax_agent(
         resolved_model = resolved.model
 
     initial_pax = _pax_permission_mode(permission)
+    pax_overridden = False
 
     def _resolve_permission() -> PermissionMode:
+        nonlocal pax_overridden
         live = _pax_permission_mode(permission)
-        if live != initial_pax or permission == "ask":
+        if live != initial_pax:
+            pax_overridden = True
+        if pax_overridden or permission == "ask":
             return live
         return permission
 

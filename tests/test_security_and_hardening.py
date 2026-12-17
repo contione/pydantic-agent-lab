@@ -86,6 +86,26 @@ def test_pax_approval_handler_uses_pax_tool_approval_protocol(
     assert "pax_tool_approval" in (exc_info.value.metadata or {})
 
 
+def test_pax_permission_resolver_latches_live_switch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from agent_lab import pax_entry
+
+    state = {"mode": "ask"}
+    monkeypatch.setattr(pax_entry, "_pax_permission_mode", lambda _fallback="ask": state["mode"])
+    _agent, deps = pax_entry.build_pax_agent(
+        workspace=tmp_path,
+        permission="full",
+        model_override=TestModel(call_tools=[], custom_output_text="ok"),
+    )
+    assert deps.effective_permission_mode == "full"
+    state["mode"] = "read-only"
+    assert deps.effective_permission_mode == "read-only"
+    state["mode"] = "ask"
+    assert deps.effective_permission_mode == "ask"
+
+
 def test_repl_clear_history_keeps_decimal_cost(tmp_path: Path) -> None:
     from decimal import Decimal
 
