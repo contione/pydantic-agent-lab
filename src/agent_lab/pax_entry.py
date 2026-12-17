@@ -8,6 +8,7 @@ Supports both:
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,7 @@ from dotenv import load_dotenv
 from pydantic_ai import Agent, ApprovalRequired
 from rich.console import Console
 
+from agent_lab import __version__
 from agent_lab.agent import create_agent
 from agent_lab.config import load_config
 from agent_lab.deps import ApprovalHandler, PermissionMode, WorkspaceDeps
@@ -41,7 +43,7 @@ def _pax_permission_mode(fallback: PermissionMode = "ask") -> PermissionMode:
         from pydantic_ai_pax.config.settings_store import SettingsStore
 
         raw = SettingsStore().load().permissions
-    except (ImportError, OSError, RuntimeError, ValueError):
+    except (ImportError, OSError, RuntimeError, ValueError, sqlite3.Error):
         return fallback
     if raw == "full":
         return "full"
@@ -73,9 +75,10 @@ def build_pax_agent(
     approval_handler: ApprovalHandler | None = None,
     model_override: Model | str | None = None,
 ) -> tuple[Agent[WorkspaceDeps, str], WorkspaceDeps]:
-    """Build the full mini-pup Agent + WorkspaceDeps tuple for Pax TUI."""
+    """Build the full Contione Agent + WorkspaceDeps tuple for Pax TUI."""
     load_dotenv()
-    cfg = load_config(config_path=config_path)
+    workspace_root = (workspace or Path.cwd()).resolve()
+    cfg = load_config(config_path=config_path, cwd=workspace_root)
     resolved_model: Model | str
     if model_override is not None:
         resolved_model = model_override
@@ -87,16 +90,21 @@ def build_pax_agent(
         )
         resolved_model = resolved.model
 
-    workspace_root = (workspace or Path.cwd()).resolve()
     deps = WorkspaceDeps(
         workspace_root=workspace_root,
         permission_mode=permission,
         config=cfg,
         approval_handler=approval_handler or pax_approval_handler,
-        permission_resolver=None if permission == "read-only" else lambda: _pax_permission_mode(permission),
+        permission_resolver=(
+            lambda: _pax_permission_mode(permission) if permission == "ask" else permission
+        ),
     )
     plugin_caps = PluginManager(workspace_root).active_capabilities()
-    mcp_toolsets = build_mcp_toolsets(load_mcp_config(workspace_root))
+    mcp_toolsets = build_mcp_toolsets(
+        load_mcp_config(workspace_root),
+        cwd=workspace_root,
+        allow_project_stdio=(permission != "read-only"),
+    )
     agent = create_agent(
         model=resolved_model,
         extra_capabilities=plugin_caps,
@@ -120,10 +128,11 @@ def print_contione_banner(console: Console) -> None:
     lines = banner.splitlines()
     with theme.branded():
         if console.width < max((len(line) for line in lines), default=0):
-            console.print("Contione", style=theme.LOGO)
+            console.print(f"Contione v{__version__}", style=theme.LOGO)
             return
         for index, line in enumerate(lines):
             console.print(Text(line, style=theme.BANNER[min(index // 2, 2)]))
+        console.print(f"[dim]contione v{__version__}[/dim]")
 
 
 def _apply_contione_branding() -> None:

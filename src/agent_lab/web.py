@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
+from urllib.parse import urlparse
 
 from pydantic_ai.models import Model
 from starlette.applications import Starlette
@@ -23,7 +25,7 @@ _INDEX_HTML = """<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>mini-pup v__VERSION__ — Local Web UI</title>
+  <title>Contione v__VERSION__ — Local Web UI</title>
   <style>
     body { font-family: system-ui, sans-serif; max-width: 860px; margin: 24px auto; padding: 0 16px; background: #0f172a; color: #e2e8f0; }
     h1 { font-size: 1.35rem; color: #38bdf8; }
@@ -38,10 +40,10 @@ _INDEX_HTML = """<!doctype html>
   </style>
 </head>
 <body>
-  <h1>🐶 mini-pup v__VERSION__ <small style="color:#94a3b8">(__MODEL__)</small></h1>
+  <h1>Contione v__VERSION__ <small style="color:#94a3b8">(__MODEL__)</small></h1>
   <div id="log"></div>
   <form id="chat-form">
-    <input id="prompt" placeholder="Ask mini-pup about your workspace..." autocomplete="off" required />
+    <input id="prompt" placeholder="Ask Contione about your workspace..." autocomplete="off" required />
     <button id="send" type="submit">Send</button>
   </form>
   <script>
@@ -65,46 +67,57 @@ _INDEX_HTML = """<!doctype html>
       const botEl = document.createElement("div");
       log.appendChild(botEl);
 
-      const resp = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt })
-      });
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split("\\n\\n");
-        buf = lines.pop() || "";
-        for (const block of lines) {
-          const dataLine = block.split("\\n").find((l) => l.startsWith("data: "));
-          if (!dataLine) continue;
-          const evt = JSON.parse(dataLine.slice(6));
-          if (evt.type === "delta") botEl.textContent += evt.text;
-          else if (evt.type === "tool") {
-            const t = document.createElement("div");
-            t.className = "tool";
-            t.textContent = "🔧 " + evt.name + "(" + evt.args + ")";
-            log.insertBefore(t, botEl);
-          } else if (evt.type === "error") {
-            const errEl = document.createElement("div");
-            errEl.style.color = "#fb7185";
-            errEl.textContent = "Error: " + evt.message;
-            log.appendChild(errEl);
-          } else if (evt.type === "done") {
-            const m = document.createElement("div");
-            m.className = "meta";
-            m.textContent = `time=${evt.elapsed}s | total_tokens=${evt.total_tokens}`;
-            log.appendChild(m);
-          }
-          log.scrollTop = log.scrollHeight;
+      try {
+        const resp = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt })
+        });
+        if (!resp.ok || !resp.body) {
+          throw new Error(`HTTP ${resp.status}`);
         }
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split("\\n\\n");
+          buf = lines.pop() || "";
+          for (const block of lines) {
+            const dataLine = block.split("\\n").find((l) => l.startsWith("data: "));
+            if (!dataLine) continue;
+            const evt = JSON.parse(dataLine.slice(6));
+            if (evt.type === "delta") botEl.textContent += evt.text;
+            else if (evt.type === "tool") {
+              const t = document.createElement("div");
+              t.className = "tool";
+              t.textContent = "🔧 " + evt.name + "(" + evt.args + ")";
+              log.insertBefore(t, botEl);
+            } else if (evt.type === "error") {
+              const errEl = document.createElement("div");
+              errEl.style.color = "#fb7185";
+              errEl.textContent = "Error: " + evt.message;
+              log.appendChild(errEl);
+            } else if (evt.type === "done") {
+              const m = document.createElement("div");
+              m.className = "meta";
+              m.textContent = `time=${evt.elapsed}s | total_tokens=${evt.total_tokens}`;
+              log.appendChild(m);
+            }
+            log.scrollTop = log.scrollHeight;
+          }
+        }
+      } catch (err) {
+        const errEl = document.createElement("div");
+        errEl.style.color = "#fb7185";
+        errEl.textContent = "Error: " + (err && err.message ? err.message : String(err));
+        log.appendChild(errEl);
+      } finally {
+        btn.disabled = false;
+        input.focus();
       }
-      btn.disabled = false;
-      input.focus();
     });
   </script>
 </body>
@@ -140,10 +153,12 @@ def create_web_app(
     )
 
     async def index(_request: Request) -> HTMLResponse:
-        html = (
-            _INDEX_HTML.replace("__VERSION__", __version__).replace("__MODEL__", active_label)
+        page = (
+            _INDEX_HTML.replace("__VERSION__", html.escape(__version__)).replace(
+                "__MODEL__", html.escape(active_label)
+            )
         )
-        return HTMLResponse(html)
+        return HTMLResponse(page)
 
     async def health(_request: Request) -> JSONResponse:
         return JSONResponse(
@@ -156,8 +171,25 @@ def create_web_app(
             }
         )
 
-    async def chat_sse(request: Request) -> StreamingResponse:
-        payload = await request.json()
+    async def chat_sse(request: Request) -> StreamingResponse | JSONResponse:
+        content_type = request.headers.get("content-type", "")
+        if not content_type.lower().startswith("application/json"):
+            return JSONResponse({"error": "Content-Type must be application/json"}, status_code=415)
+        if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+            return JSONResponse({"error": "Cross-site requests are forbidden"}, status_code=403)
+        origin = request.headers.get("origin")
+        if origin:
+            parsed_origin = urlparse(origin)
+            if parsed_origin.netloc != request.url.netloc:
+                return JSONResponse({"error": "Cross-origin requests are forbidden"}, status_code=403)
+
+        try:
+            payload = await request.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        if not isinstance(payload, dict):
+            return JSONResponse({"error": "JSON body must be an object"}, status_code=400)
+
         prompt = str(payload.get("prompt", "")).strip()
         if not prompt:
             return StreamingResponse(

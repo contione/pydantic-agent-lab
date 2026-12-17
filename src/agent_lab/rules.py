@@ -48,7 +48,10 @@ def discover_rules_files(
     if global_rules_path.is_file():
         resolved_global = global_rules_path.resolve()
         seen.add(resolved_global)
-        text = resolved_global.read_text(encoding="utf-8", errors="replace").strip()
+        try:
+            text = resolved_global.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            text = ""
         if text:
             loaded.append(
                 LoadedRuleFile(
@@ -77,7 +80,10 @@ def discover_rules_files(
                 if resolved in seen:
                     continue
                 seen.add(resolved)
-                text = resolved.read_text(encoding="utf-8", errors="replace").strip()
+                try:
+                    text = resolved.read_text(encoding="utf-8", errors="replace").strip()
+                except OSError:
+                    continue
                 if text:
                     loaded.append(
                         LoadedRuleFile(

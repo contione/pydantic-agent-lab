@@ -12,9 +12,11 @@ import genai_prices
 from pydantic_ai import ModelMessage
 from pydantic_ai.usage import RunUsage
 from rich.console import Console
+from rich.markup import escape as escape_markup
 from rich.panel import Panel
 from rich.table import Table
 
+from agent_lab import __version__
 from agent_lab.agent import DEFAULT_INSTRUCTIONS, StreamTurnResult
 from agent_lab.compaction import (
     DEFAULT_COMPACT_THRESHOLD,
@@ -171,6 +173,7 @@ class ChatSession:
         )
         self.estimated_cost_usd = stored.estimated_cost_usd
         self.has_unpriced_turns = False
+        self.turn_records.clear()
 
         if stored.model_spec != self.resolved.spec.canonical:
             try:
@@ -195,6 +198,11 @@ class ChatSession:
         self.history.clear()
         self.session_id = new_session_id()
         self.title = ""
+        self.usage = RunUsage()
+        self.turn_count = 0
+        self.estimated_cost_usd = 0.0
+        self.has_unpriced_turns = False
+        self.turn_records.clear()
 
 
 SLASH_COMMANDS: tuple[tuple[str, str], ...] = (
@@ -349,8 +357,15 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
         return True
 
     if cmd == "/compact":
-        with console.status("[cyan]Compacting conversation history...[/cyan]"):
-            outcome = asyncio.run(session.compact(focus=arg or None))
+        try:
+            with console.status("[cyan]Compacting conversation history...[/cyan]"):
+                outcome = asyncio.run(session.compact(focus=arg or None))
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            console.print("[yellow]Compaction cancelled.[/yellow]")
+            return True
+        except Exception as exc:  # noqa: BLE001
+            console.print(f"[bold red]Compaction Error:[/bold red] {escape_markup(str(exc))}")
+            return True
         _render_compaction_result(outcome, console, auto=False)
         return True
 
@@ -499,7 +514,7 @@ def run_chat_repl(
             f"Workspace : [dim]{session.deps.workspace_root}[/dim]\n"
             f"Permission: [yellow]{session.deps.permission_mode}[/yellow]\n"
             "Commands  : [dim]/help  /model  /context  /compact  /sessions  /resume  /clear  /cost  /exit[/dim]",
-            title="🐶 mini-pup chat (REPL)",
+            title=f"Contione v{__version__} (REPL)",
             border_style="cyan",
         )
     )
@@ -533,7 +548,7 @@ def run_chat_repl(
             console.print("\n[yellow]Turn interrupted. Context preserved.[/yellow]")
             continue
         except Exception as exc:  # noqa: BLE001
-            console.print(f"\n[bold red]Error:[/bold red] {exc}")
+            console.print(f"\n[bold red]Error:[/bold red] {escape_markup(str(exc))}")
             continue
 
         session.record_turn(turn, user_prompt=text)
@@ -554,6 +569,13 @@ def run_chat_repl(
                 f"[yellow]Context reached {budget.ratio:.0%} (threshold {budget.threshold:.0%}); "
                 "running auto-compaction...[/yellow]"
             )
-            with console.status("[cyan]Auto-compacting conversation history...[/cyan]"):
-                outcome = asyncio.run(session.compact())
-            _render_compaction_result(outcome, console, auto=True)
+            try:
+                with console.status("[cyan]Auto-compacting conversation history...[/cyan]"):
+                    outcome = asyncio.run(session.compact())
+                _render_compaction_result(outcome, console, auto=True)
+            except (KeyboardInterrupt, asyncio.CancelledError):
+                console.print("[yellow]Auto-compaction cancelled.[/yellow]")
+            except Exception as exc:  # noqa: BLE001
+                console.print(
+                    f"[bold red]Auto-compaction failed:[/bold red] {escape_markup(str(exc))}"
+                )

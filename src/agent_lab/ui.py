@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic_ai.usage import RunUsage
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape as escape_markup
 from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.table import Table
@@ -20,7 +21,7 @@ class MarkdownBlockSplitter:
     def __init__(self) -> None:
         self._line_buf: str = ""
         self._block_lines: list[str] = []
-        self._fence_char: str | None = None
+        self._fence: tuple[str, int] | None = None
 
     def feed(self, chunk: str) -> list[str]:
         """Consume a delta chunk and return any newly completed Markdown blocks."""
@@ -32,16 +33,24 @@ class MarkdownBlockSplitter:
             stripped = line.lstrip()
             self._block_lines.append(line)
 
-            if self._fence_char is None:
+            if self._fence is None:
                 if stripped.startswith(("```", "~~~")):
-                    self._fence_char = stripped[:3]
+                    char = stripped[0]
+                    fence_len = len(stripped) - len(stripped.lstrip(char))
+                    self._fence = (char, fence_len)
                 elif stripped == "" and any(item.strip() for item in self._block_lines):
                     completed.append("\n".join(self._block_lines).strip())
                     self._block_lines.clear()
-            elif stripped.startswith(self._fence_char):
-                self._fence_char = None
-                completed.append("\n".join(self._block_lines).strip())
-                self._block_lines.clear()
+            else:
+                fence_char, fence_len = self._fence
+                trimmed = stripped.rstrip()
+                if (
+                    len(trimmed) >= fence_len
+                    and set(trimmed) == {fence_char}
+                ):
+                    self._fence = None
+                    completed.append("\n".join(self._block_lines).strip())
+                    self._block_lines.clear()
 
         return completed
 
@@ -86,7 +95,7 @@ def render_diff_panel(diff_text: str, *, title: str = "diff") -> Panel:
     """Render a colored unified diff inside a Rich Panel."""
     return Panel(
         Syntax(diff_text, "diff", theme="monokai", word_wrap=False),
-        title=f"[bold magenta]{title}[/bold magenta]",
+        title=f"[bold magenta]{escape_markup(title)}[/bold magenta]",
         border_style="magenta",
         expand=False,
     )

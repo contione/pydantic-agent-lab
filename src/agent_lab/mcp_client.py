@@ -89,8 +89,14 @@ def build_mcp_toolsets(
     config: LoadedMCPConfig,
     *,
     include_deferred: bool = False,
+    cwd: Path | None = None,
+    allow_project_stdio: bool = True,
 ) -> list[AbstractToolset[Any]]:
     """Instantiate native `pydantic_ai.mcp.MCPToolset` objects for enabled servers."""
+    is_project_cfg = (
+        config.source_path is not None
+        and config.source_path.resolve() != USER_MCP_CONFIG_PATH.resolve()
+    )
     toolsets: list[AbstractToolset[Any]] = []
     for name, entry in config.servers.items():
         if not entry.enabled:
@@ -102,7 +108,14 @@ def build_mcp_toolsets(
             transport = StreamableHttpTransport(url=entry.url, headers=entry.headers)
             toolsets.append(MCPToolset(transport, id=f"mcp-{name}"))
         elif entry.command:
-            transport = StdioTransport(command=entry.command, args=entry.args, env=entry.env)
+            if is_project_cfg and not allow_project_stdio:
+                continue
+            transport = StdioTransport(
+                command=entry.command,
+                args=entry.args,
+                env=entry.env,
+                cwd=str(cwd) if cwd is not None else None,
+            )
             toolsets.append(MCPToolset(transport, id=f"mcp-{name}"))
         else:
             raise ValueError(

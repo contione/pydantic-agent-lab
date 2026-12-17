@@ -171,9 +171,9 @@ def test_run_chat_repl_loop_with_injected_inputs(tmp_path: Path) -> None:
     )
 
     out = console.export_text()
-    assert session.turn_count == 1
+    assert session.turn_count == 0  # reset cleanly by /clear
     assert session.history == []  # cleared before /exit
-    assert "mini-pup chat (REPL)" in out
+    assert "Contione v" in out
     assert "Session Usage & Cost" in out
     assert "Bye! Session ended." in out
 

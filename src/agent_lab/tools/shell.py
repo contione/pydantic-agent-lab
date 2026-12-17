@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import locale
 import os
 import re
+import signal
 import sys
 from typing import Literal
 
@@ -20,7 +23,11 @@ DEFAULT_SHELL_TIMEOUT = 30
 MAX_SHELL_TIMEOUT = 120
 MAX_SHELL_OUTPUT_CHARS = 12_000
 
-_SHELL_META_PATTERN = re.compile(r"(&&|\|\||[;|><`]|\$\()")
+_SHELL_META_PATTERN = re.compile(r"([&;|><`\r\n]|\$\()")
+_MUTATING_SAFE_ARG_PATTERN = re.compile(
+    r"(^|\s)(--fix|--unsafe-fixes|--delete|--move|--copy|-[dDmMcC]\b|format\b)",
+    re.IGNORECASE,
+)
 
 _DANGEROUS_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\b", re.IGNORECASE),
@@ -31,7 +38,7 @@ _DANGEROUS_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bgit\s+reset\s+--hard\b", re.IGNORECASE),
     re.compile(r"\bgit\s+push\b.*(--force|-f)\b", re.IGNORECASE),
     re.compile(r"\bgit\s+clean\b.*-[a-zA-Z]*f", re.IGNORECASE),
-    re.compile(r"\b(shutdown|reboot|format|mkfs|dd\s+if=)\b", re.IGNORECASE),
+    re.compile(r"\b(shutdown|reboot|mkfs|dd\s+if=)\b|^\s*format\b", re.IGNORECASE),
     re.compile(r"\bchmod\s+-R\s+777\b", re.IGNORECASE),
     re.compile(r"\b(curl|wget|irm)\b.*\|\s*(sh|bash|pwsh|powershell|iex)\b", re.IGNORECASE),
 )
@@ -82,6 +89,8 @@ def classify_command(command: str) -> CommandRisk:
     lowered = stripped.lower()
     for prefix in _SAFE_PREFIXES:
         if lowered == prefix.strip() or lowered.startswith(f"{prefix.strip()} "):
+            if (lowered.startswith(("git branch", "ruff", "uv run ruff"))) and _MUTATING_SAFE_ARG_PATTERN.search(stripped):
+                return "normal"
             return "safe"
 
     return "normal"
@@ -104,30 +113,50 @@ _SENSITIVE_ENV_EXACT: frozenset[str] = frozenset(
 
 def _sanitized_shell_env() -> dict[str, str]:
     """Return a copy of the process environment stripped of LLM provider API keys."""
-    return {
+    env = {
         k: v
         for k, v in os.environ.items()
         if k.upper() not in _SENSITIVE_ENV_EXACT
         and not k.upper().endswith(_SENSITIVE_ENV_SUFFIXES)
     }
+    env.setdefault("PYTHONUTF8", "1")
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    return env
+
+
+def _decode_shell_output(data: bytes) -> str:
+    """Decode subprocess output as UTF-8 first, falling back to the OS preferred encoding."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode(locale.getpreferredencoding(False) or "utf-8", errors="replace")
 
 
 async def _terminate_process_tree(proc: asyncio.subprocess.Process) -> None:
-    """Kill the subprocess and its descendants (avoiding orphan cmd.exe children on Windows)."""
+    """Kill the subprocess and its descendants cleanly on both Windows and POSIX."""
     if sys.platform == "win32" and proc.pid:
-        killer = await asyncio.create_subprocess_exec(
-            "taskkill",
-            "/F",
-            "/T",
-            "/PID",
-            str(proc.pid),
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await killer.wait()
+        with contextlib.suppress(OSError):
+            killer = await asyncio.create_subprocess_exec(
+                "taskkill",
+                "/F",
+                "/T",
+                "/PID",
+                str(proc.pid),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await killer.wait()
+    elif proc.pid:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            with contextlib.suppress(ProcessLookupError, OSError):
+                proc.kill()
     else:
-        proc.kill()
-    await proc.wait()
+        with contextlib.suppress(ProcessLookupError, OSError):
+            proc.kill()
+    with contextlib.suppress(ProcessLookupError, OSError):
+        await proc.wait()
 
 
 def _truncate_output(text: str, limit: int = MAX_SHELL_OUTPUT_CHARS) -> str:
@@ -195,6 +224,7 @@ async def run_shell(
         env=_sanitized_shell_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=(sys.platform != "win32"),
     )
 
     try:
@@ -205,9 +235,12 @@ async def run_shell(
     except TimeoutError:
         await _terminate_process_tree(proc)
         return f"Error: command timed out after {clamped_timeout}s: `{cleaned}`"
+    except BaseException:
+        await _terminate_process_tree(proc)
+        raise
 
-    stdout_text = _truncate_output(stdout_bytes.decode("utf-8", errors="replace").strip())
-    stderr_text = _truncate_output(stderr_bytes.decode("utf-8", errors="replace").strip())
+    stdout_text = _truncate_output(_decode_shell_output(stdout_bytes).strip())
+    stderr_text = _truncate_output(_decode_shell_output(stderr_bytes).strip())
 
     parts = [f"exit_code={proc.returncode} | risk={risk} | cwd={cwd}"]
     if stdout_text:

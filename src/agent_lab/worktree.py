@@ -2,14 +2,28 @@
 
 from __future__ import annotations
 
+import os
+import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+_VALID_WORKTREE_SUFFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _handle_remove_readonly(
+    func: Callable[[str], object],
+    path: str,
+    _exc: BaseException,
+) -> None:
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +50,10 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def find_repo_root(start: Path) -> Path:
     """Resolve the top-level Git repository root containing `start`."""
-    proc = _git(start.expanduser().resolve(), "rev-parse", "--show-toplevel")
+    resolved = start.expanduser().resolve()
+    if not resolved.is_dir():
+        raise ValueError(f"'{start}' does not exist or is not a directory.")
+    proc = _git(resolved, "rev-parse", "--show-toplevel")
     if proc.returncode != 0 or not proc.stdout.strip():
         raise ValueError(f"'{start}' is not inside a Git repository; cannot create worktree.")
     return Path(proc.stdout.strip()).resolve()
@@ -51,6 +68,10 @@ def create_worktree(
     """Create a detached-safe Git worktree on a new branch `mini-pup/<id>` from HEAD."""
     repo_root = find_repo_root(repo_or_dir)
     suffix = name.strip() if name and name.strip() else uuid.uuid4().hex[:8]
+    if ".." in suffix or not _VALID_WORKTREE_SUFFIX.fullmatch(suffix):
+        raise ValueError(
+            f"Invalid worktree name '{suffix}': use only letters, digits, '.', '_', or '-'."
+        )
     branch_name = f"mini-pup/{suffix}"
 
     parent = (
@@ -86,7 +107,7 @@ def remove_worktree(session: WorktreeSession, *, delete_branch: bool = True) -> 
     """Remove the isolated Git worktree and optionally delete its temporary branch."""
     _git(session.repo_root, "worktree", "remove", "--force", str(session.worktree_path))
     if session.worktree_path.exists():
-        shutil.rmtree(session.worktree_path, ignore_errors=True)
+        shutil.rmtree(session.worktree_path, onexc=_handle_remove_readonly)
     _git(session.repo_root, "worktree", "prune")
     if delete_branch:
         _git(session.repo_root, "branch", "-D", session.branch_name)

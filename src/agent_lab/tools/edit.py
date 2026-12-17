@@ -55,12 +55,19 @@ def _count_diff_changes(diff_text: str) -> tuple[int, int]:
     return added, removed
 
 
-def _check_write_permission(ctx: RunContext[WorkspaceDeps]) -> str | None:
-    if not ctx.deps.can_write:
+def _authorize_write(ctx: RunContext[WorkspaceDeps], action: str, detail: str) -> str | None:
+    mode = ctx.deps.effective_permission_mode
+    if mode == "read-only":
         return (
             "Error: write operation denied because permission_mode is 'read-only'. "
             "Restart with `--permission ask` or `--permission full` to allow edits."
         )
+    if (
+        mode == "ask"
+        and not getattr(ctx, "tool_call_approved", False)
+        and not ctx.deps.request_approval(action, detail)
+    ):
+        return f"Write operation denied by user ({action}): {detail}"
     return None
 
 
@@ -110,7 +117,7 @@ def write_file(
         content: Full UTF-8 text content to write.
         overwrite: Set True to replace an existing file (default: False; prefer `edit_file`).
     """
-    if err := _check_write_permission(ctx):
+    if err := _authorize_write(ctx, "write_file", f"path={path} (overwrite={overwrite})"):
         return err
 
     try:
@@ -166,7 +173,7 @@ def edit_file(
         new_text: Replacement text.
         replace_all: Replace every occurrence instead of requiring a unique match (default: False).
     """
-    if err := _check_write_permission(ctx):
+    if err := _authorize_write(ctx, "edit_file", f"path={path} (replace_all={replace_all})"):
         return err
 
     if not old_text:

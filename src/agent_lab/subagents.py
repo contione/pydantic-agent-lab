@@ -15,7 +15,7 @@ from agent_lab.tools.fs import readonly_fs_toolset
 MAX_PARALLEL_TASKS = 5
 
 _RESEARCH_SUBAGENT_INSTRUCTIONS = (
-    "You are a focused, read-only research subagent for mini-pup. "
+    "You are a focused, read-only research subagent for Contione. "
     "Use `list_dir`, `read_file`, and `grep_search` to investigate the assigned codebase question "
     "and return a concise, factual summary with exact file paths and key symbols. "
     "Do not speculate; report only verified code facts."
@@ -79,11 +79,14 @@ async def delegate_task(
         return f"Error resolving subagent model: {exc}"
 
     subagent = create_research_subagent(sub_model)
-    result = await subagent.run(
-        cleaned,
-        deps=_readonly_deps(ctx.deps),
-        usage=ctx.usage,
-    )
+    try:
+        result = await subagent.run(
+            cleaned,
+            deps=_readonly_deps(ctx.deps),
+            usage=ctx.usage,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return f"Error running subagent: {exc}"
     return result.output
 
 
@@ -128,6 +131,8 @@ async def delegate_parallel_tasks(
     reports: list[str] = []
     for idx, (brief, item) in enumerate(zip(cleaned_tasks, raw_results, strict=True), start=1):
         if isinstance(item, BaseException):
+            if not isinstance(item, Exception):
+                raise item
             reports.append(f"### Subagent #{idx} ({brief})\nError: {item}")
         else:
             reports.append(item)

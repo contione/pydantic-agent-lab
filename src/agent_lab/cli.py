@@ -14,6 +14,7 @@ import typer
 from dotenv import load_dotenv
 from pydantic_ai import ModelMessage
 from rich.console import Console
+from rich.markup import escape as escape_markup
 from rich.panel import Panel
 from rich.table import Table
 
@@ -160,8 +161,8 @@ async def _run_streaming_ask(
             console.print()
             emitted_any = True
         preview = args_json if len(args_json) <= 120 else args_json[:117] + "..."
-        console.print(f"[dim]🔧 {tool_name}({preview})[/dim]")
-        status.update(f"[cyan]Running {tool_name}...[/cyan]")
+        console.print(f"[dim]🔧 {escape_markup(tool_name)}({escape_markup(preview)})[/dim]")
+        status.update(f"[cyan]Running {escape_markup(tool_name)}...[/cyan]")
         status.start()
 
     def _on_tool_result(tool_name: str, result_text: str) -> None:
@@ -176,7 +177,11 @@ async def _run_streaming_ask(
         status.start()
 
     mcp_toolsets = (
-        build_mcp_toolsets(load_mcp_config(active_deps.workspace_root))
+        build_mcp_toolsets(
+            load_mcp_config(active_deps.workspace_root),
+            cwd=active_deps.workspace_root,
+            allow_project_stdio=(active_deps.effective_permission_mode != "read-only"),
+        )
         if active_deps is not None
         else []
     )
@@ -224,10 +229,10 @@ def status() -> None:
     """Show current build status and next learning milestone."""
     console.print(
         Panel.fit(
-            f"[bold cyan]mini-pup[/bold cyan] v{__version__}\n"
-            "Stage: [bold green]Day 21 — v1.0.0 Release Complete (All 21 Days Shipped!)[/bold green]\n"
-            "Docs : https://contione.github.io/pydantic-agent-lab/",
-            title="🐶 Pydantic Agent Lab",
+            f"[bold cyan]Contione[/bold cyan] v{__version__}\n"
+            "Status: [bold green]Ready (Pydantic AI + Pax Streaming TUI)[/bold green]\n"
+            "Docs  : https://contione.github.io/pydantic-agent-lab/",
+            title="Contione",
             border_style="cyan",
         )
     )
@@ -272,7 +277,7 @@ def web(
         permission_mode=perm_mode,
     )
     console.print(
-        f"[bold cyan]mini-pup Web UI[/bold cyan] running at http://{host}:{port} "
+        f"[bold cyan]Contione Web UI[/bold cyan] v{__version__} running at http://{host}:{port} "
         f"[dim](model={resolved.spec.canonical}, mode={perm_mode})[/dim]"
     )
     uvicorn.run(asgi_app, host=host, port=port)
@@ -565,8 +570,33 @@ def ask(
             )
         else:
             start = time.perf_counter()
-            with console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]"):
-                result = ask_once(prompt, model=resolved.model, deps=deps)
+            status = console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
+            active_deps = deps
+            if active_deps.approval_handler is not None:
+                raw_handler = active_deps.approval_handler
+
+                def _paused_approval(action: str, detail: str) -> bool:
+                    status.stop()
+                    try:
+                        return raw_handler(action, detail)
+                    finally:
+                        status.start()
+
+                active_deps = dataclasses.replace(active_deps, approval_handler=_paused_approval)
+            mcp_toolsets = build_mcp_toolsets(
+                load_mcp_config(active_deps.workspace_root),
+                cwd=active_deps.workspace_root,
+                allow_project_stdio=(active_deps.effective_permission_mode != "read-only"),
+            )
+            plugin_capabilities = PluginManager(active_deps.workspace_root).active_capabilities()
+            with status:
+                result = ask_once(
+                    prompt,
+                    model=resolved.model,
+                    deps=active_deps,
+                    extra_capabilities=plugin_capabilities,
+                    extra_toolsets=mcp_toolsets,
+                )
             elapsed = time.perf_counter() - start
             console.print()
             console.print(_render_markdown(result.output))
@@ -588,22 +618,24 @@ def ask(
             console.print()
             console.print(Panel(tree, title="OpenTelemetry Trace Tree", border_style="magenta"))
         if wt_session is not None:
-            summary = worktree_status_summary(wt_session)
-            console.print(
-                Panel(
-                    summary,
-                    title=f"Worktree Summary ({wt_session.branch_name})",
-                    border_style="cyan",
-                )
-            )
-            if keep_worktree:
+            try:
+                summary = worktree_status_summary(wt_session)
                 console.print(
-                    f"[green]Kept worktree:[/green] {wt_session.worktree_path} "
-                    f"(branch `{wt_session.branch_name}`)"
+                    Panel(
+                        summary,
+                        title=f"Worktree Summary ({wt_session.branch_name})",
+                        border_style="cyan",
+                    )
                 )
-            else:
-                remove_worktree(wt_session, delete_branch=True)
-                console.print("[dim]Cleaned up isolated worktree (main repo untouched).[/dim]")
+            finally:
+                if keep_worktree:
+                    console.print(
+                        f"[green]Kept worktree:[/green] {wt_session.worktree_path} "
+                        f"(branch `{wt_session.branch_name}`)"
+                    )
+                else:
+                    remove_worktree(wt_session, delete_branch=True)
+                    console.print("[dim]Cleaned up isolated worktree (main repo untouched).[/dim]")
 
 
 @app.command()

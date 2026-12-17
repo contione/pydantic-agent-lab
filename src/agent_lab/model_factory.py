@@ -102,9 +102,12 @@ class ModelFactory:
         *,
         base_url: str | None = None,
         api_key_env: str | None = None,
+        _seen: frozenset[str] = frozenset(),
     ) -> ResolvedModel:
         """Build a configured pydantic-ai `Model` (or `FallbackModel` for `chain:` specs)."""
         spec = self.parse(model_spec)
+        if spec.canonical in _seen:
+            raise ValueError(f"Circular model chain/alias detected involving '{spec.canonical}'.")
 
         # Case 0: `chain:providerA:modelA,providerB:modelB` -> native FallbackModel
         if spec.provider == "chain":
@@ -113,7 +116,8 @@ class ModelFactory:
                 raise ValueError(
                     f"Invalid fallback chain '{spec.canonical}': provide at least 2 comma-separated models."
                 )
-            resolved_members = [self.create(member) for member in raw_members]
+            next_seen = _seen | {spec.canonical}
+            resolved_members = [self.create(member, _seen=next_seen) for member in raw_members]
             fallback_model = FallbackModel(
                 resolved_members[0].model,
                 *(member.model for member in resolved_members[1:]),
