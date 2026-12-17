@@ -11,6 +11,7 @@ from agent_lab.config import AppConfig
 
 PermissionMode = Literal["read-only", "ask", "full"]
 ApprovalHandler = Callable[[str, str], bool]
+PermissionResolver = Callable[[], PermissionMode]
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,15 +22,23 @@ class WorkspaceDeps:
     permission_mode: PermissionMode = "ask"
     config: AppConfig = field(default_factory=AppConfig)
     approval_handler: ApprovalHandler | None = None
+    permission_resolver: PermissionResolver | None = None
     extra_instructions: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "workspace_root", self.workspace_root.expanduser().resolve())
 
     @property
+    def effective_permission_mode(self) -> PermissionMode:
+        """Return live permission mode (delegating to `permission_resolver` when set)."""
+        if self.permission_resolver is not None:
+            return self.permission_resolver()
+        return self.permission_mode
+
+    @property
     def can_write(self) -> bool:
         """Return True if the current permission mode allows file/shell mutations."""
-        return self.permission_mode != "read-only"
+        return self.effective_permission_mode != "read-only"
 
     def request_approval(self, action: str, detail: str) -> bool:
         """Ask the configured human-in-the-loop handler for confirmation (defaults to False)."""

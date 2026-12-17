@@ -25,17 +25,34 @@ from agent_lab.plugins import PluginManager
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
 
-PAX_UI_PLUGINS: tuple[str, ...] = ("ask_user", "persistence", "diffs", "terminal_status")
+PAX_UI_PLUGINS: tuple[str, ...] = (
+    "ask_user",
+    "compaction",
+    "detect_loops",
+    "persistence",
+    "diffs",
+    "terminal_status",
+)
+
+
+def _pax_permission_mode(fallback: PermissionMode = "ask") -> PermissionMode:
+    """Map Pax's live `/permissions` setting (`read-only`/`auto`/`full`) to `PermissionMode`."""
+    try:
+        from pydantic_ai_pax.config.settings_store import SettingsStore
+
+        raw = SettingsStore().load().permissions
+    except (ImportError, OSError, RuntimeError, ValueError):
+        return fallback
+    if raw == "full":
+        return "full"
+    if raw == "read-only":
+        return "read-only"
+    return "ask"
 
 
 def _pax_is_full_access() -> bool:
     """Return True when Pax's active `/permissions` setting is `full`."""
-    try:
-        from pydantic_ai_pax.config.settings_store import SettingsStore
-
-        return SettingsStore().load().permissions == "full"
-    except (ImportError, OSError, RuntimeError, ValueError):
-        return False
+    return _pax_permission_mode() == "full"
 
 
 def pax_approval_handler(action: str, detail: str) -> bool:
@@ -76,6 +93,7 @@ def build_pax_agent(
         permission_mode=permission,
         config=cfg,
         approval_handler=approval_handler or pax_approval_handler,
+        permission_resolver=None if permission == "read-only" else lambda: _pax_permission_mode(permission),
     )
     plugin_caps = PluginManager(workspace_root).active_capabilities()
     mcp_toolsets = build_mcp_toolsets(load_mcp_config(workspace_root))
