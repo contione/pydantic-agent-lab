@@ -59,6 +59,7 @@ class MarkdownBlockSplitter:
         if self._line_buf:
             self._block_lines.append(self._line_buf)
             self._line_buf = ""
+        self._fence = None
         remaining = "\n".join(self._block_lines).strip()
         self._block_lines.clear()
         return remaining or None

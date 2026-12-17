@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import ConsoleSpanExporter, SimpleSpanProcessor
@@ -50,7 +49,6 @@ def configure_telemetry(
     if console_export:
         provider.add_span_processor(SimpleSpanProcessor(ConsoleSpanExporter()))
 
-    trace.set_tracer_provider(provider)
     Agent.instrument_all(InstrumentationSettings(tracer_provider=provider))
     return TelemetryHandle(provider=provider, memory_exporter=memory_exporter)
 

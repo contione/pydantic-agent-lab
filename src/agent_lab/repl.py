@@ -387,8 +387,8 @@ def handle_slash_command(raw: str, session: ChatSession, console: Console) -> bo
         full_prompt = f"{DEFAULT_INSTRUCTIONS}\n\n{build_dynamic_instructions(session.deps)}"
         console.print(
             Panel(
-                full_prompt,
-                title=f"Dynamic System Prompt (rules: {sources})",
+                escape_markup(full_prompt),
+                title=f"Dynamic System Prompt (rules: {escape_markup(sources)})",
                 border_style="cyan",
             )
         )
