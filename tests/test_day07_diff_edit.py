@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from pydantic_ai import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -120,3 +121,32 @@ def test_agent_can_edit_file_via_registered_toolset(tmp_path: Path) -> None:
 
     assert "Added multiply()" in result.output
     assert "def multiply(a: int, b: int) -> int:" in target.read_text(encoding="utf-8")
+
+
+def test_edit_and_write_preserve_lf_crlf_and_utf8_bom(tmp_path: Path) -> None:
+    lf_file = tmp_path / "script.sh"
+    lf_file.write_bytes(b"#!/bin/bash\necho hi\n")
+    out_lf = edit_file(_ctx(tmp_path), "script.sh", "echo hi", "echo bye")  # type: ignore[arg-type]
+    assert "Edited script.sh" in out_lf
+    assert lf_file.read_bytes() == b"#!/bin/bash\necho bye\n"
+
+    bom_crlf = tmp_path / "win.ps1"
+    bom_crlf.write_bytes(b"\xef\xbb\xbfWrite-Host 'a'\r\nWrite-Host 'b'\r\n")
+    out_bom = edit_file(_ctx(tmp_path), "win.ps1", "Write-Host 'a'", "Write-Host 'ok'")  # type: ignore[arg-type]
+    assert "Edited win.ps1" in out_bom
+    assert bom_crlf.read_bytes() == b"\xef\xbb\xbfWrite-Host 'ok'\r\nWrite-Host 'b'\r\n"
+
+
+def test_write_file_returns_clean_error_on_oserror(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from agent_lab.tools import edit as edit_mod
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("file locked by another process")
+
+    monkeypatch.setattr(edit_mod, "_write_text_with_style", boom)
+    res = write_file(_ctx(tmp_path), "locked.txt", "hello")  # type: ignore[arg-type]
+    assert res.startswith("Error: failed to write 'locked.txt':")
+    assert "file locked" in res

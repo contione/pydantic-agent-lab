@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+from pathlib import Path
 
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
@@ -63,11 +64,34 @@ def _check_write_permission(ctx: RunContext[WorkspaceDeps]) -> str | None:
     return None
 
 
+def _read_text_with_style(target: Path) -> tuple[str, str, bool]:
+    """Read text normalized to LF while recording original newline style (`\\r\\n` vs `\\n`) and UTF-8 BOM."""
+    raw = target.read_bytes()
+    has_bom = raw.startswith(b"\xef\xbb\xbf")
+    if has_bom:
+        raw = raw[3:]
+    newline = "\r\n" if b"\r\n" in raw else "\n"
+    text = raw.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return text, newline, has_bom
+
+
+def _write_text_with_style(target: Path, text: str, *, newline: str = "\n", has_bom: bool = False) -> None:
+    """Write UTF-8 text preserving requested newline style and optional BOM."""
+    normalized = text.replace("\r\n", "\n")
+    if newline == "\r\n":
+        normalized = normalized.replace("\n", "\r\n")
+    payload = (b"\xef\xbb\xbf" if has_bom else b"") + normalized.encode("utf-8")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+
+
 write_fs_toolset: FunctionToolset[WorkspaceDeps] = FunctionToolset(
     id="write-fs",
+    max_retries=5,
     instructions=(
         "Prefer `edit_file` (exact search/replace) over `write_file` when modifying existing files. "
-        "Always read the target file with `read_file` first so `old_text` matches verbatim."
+        "Always read the target file with `read_file` first so `old_text` matches verbatim. "
+        "Avoid writing huge files in a single `write_file` call if incremental `edit_file` updates work."
     ),
 )
 
@@ -95,6 +119,8 @@ def write_file(
         return f"Error: {exc}"
 
     existed = target.exists()
+    newline = "\n"
+    has_bom = False
     if existed:
         if target.is_dir():
             return f"Error: '{path}' is a directory."
@@ -103,15 +129,21 @@ def write_file(
                 f"Error: file '{path}' already exists. "
                 "Prefer `edit_file` for targeted changes, or pass overwrite=True."
             )
-        old_text = target.read_text(encoding="utf-8", errors="replace")
+        try:
+            old_text, newline, has_bom = _read_text_with_style(target)
+        except OSError as exc:
+            return f"Error: cannot read '{path}': {exc}"
     else:
         old_text = ""
 
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    normalized_content = content.replace("\r\n", "\n")
+    try:
+        _write_text_with_style(target, normalized_content, newline=newline, has_bom=has_bom)
+    except OSError as exc:
+        return f"Error: failed to write '{path}': {exc}"
 
     rel = target.relative_to(ctx.deps.workspace_root.resolve()).as_posix()
-    diff_text = make_unified_diff(rel, old_text, content)
+    diff_text = make_unified_diff(rel, old_text, normalized_content)
     added, removed = _count_diff_changes(diff_text)
     action = "Overwrote" if existed else "Created"
     summary = f"{action} {rel} (+{added}/-{removed} lines)"
@@ -152,12 +184,17 @@ def edit_file(
     if not target.is_file():
         return f"Error: '{path}' is not a regular file."
 
-    with target.open("rb") as fh:
-        if b"\x00" in fh.read(4096):
-            return f"Error: '{path}' appears to be a binary file and cannot be edited."
+    try:
+        with target.open("rb") as fh:
+            if b"\x00" in fh.read(4096):
+                return f"Error: '{path}' appears to be a binary file and cannot be edited."
+        original, newline, has_bom = _read_text_with_style(target)
+    except OSError as exc:
+        return f"Error: cannot read '{path}': {exc}"
 
-    original = target.read_text(encoding="utf-8", errors="replace")
-    occurrences = original.count(old_text)
+    norm_old = old_text.replace("\r\n", "\n")
+    norm_new = new_text.replace("\r\n", "\n")
+    occurrences = original.count(norm_old)
     if occurrences == 0:
         return (
             f"Error: `old_text` was not found in '{path}'. "
@@ -169,8 +206,11 @@ def edit_file(
             "Include more surrounding context lines to make it unique, or pass replace_all=True."
         )
 
-    updated = original.replace(old_text, new_text) if replace_all else original.replace(old_text, new_text, 1)
-    target.write_text(updated, encoding="utf-8")
+    updated = original.replace(norm_old, norm_new) if replace_all else original.replace(norm_old, norm_new, 1)
+    try:
+        _write_text_with_style(target, updated, newline=newline, has_bom=has_bom)
+    except OSError as exc:
+        return f"Error: failed to write '{path}': {exc}"
 
     rel = target.relative_to(ctx.deps.workspace_root.resolve()).as_posix()
     diff_text = make_unified_diff(rel, original, updated)

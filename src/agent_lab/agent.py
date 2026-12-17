@@ -61,6 +61,7 @@ def create_agent(
         instructions=DEFAULT_INSTRUCTIONS,
         capabilities=base_caps,
         toolsets=list(extra_toolsets),
+        retries=5,
     )
 
 

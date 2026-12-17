@@ -1,6 +1,6 @@
 [project]
 name = "contione"
-version = "1.0.3"
+version = "1.0.4"
 description = "A strongly-typed, capability-driven Python Coding Agent built on pydantic-ai and pydantic-ai-pax."
 readme = "README.md"
 license = { text = "MIT" }
