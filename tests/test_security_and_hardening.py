@@ -62,10 +62,48 @@ def test_classify_command_blocks_single_ampersand_newlines_and_mutating_flags() 
     assert classify_command("dir & whoami") == "normal"
     assert classify_command("git status\nwhoami") == "normal"
     assert classify_command("git branch -D main") == "normal"
+    assert classify_command("git branch -df old") == "normal"
+    assert classify_command("git branch -f main HEAD~1") == "normal"
+    assert classify_command("git branch new-branch") == "normal"
     assert classify_command("ruff check --fix .") == "normal"
     assert classify_command("ruff format .") == "normal"
     assert classify_command("git branch") == "safe"
+    assert classify_command("git branch -a") == "safe"
+    assert classify_command("git branch --show-current") == "safe"
     assert classify_command("ruff check .") == "safe"
+
+
+def test_pax_approval_handler_uses_pax_tool_approval_protocol(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic_ai import ApprovalRequired
+
+    from agent_lab import pax_entry
+
+    monkeypatch.setattr(pax_entry, "_pax_is_full_access", lambda: False)
+    with pytest.raises(ApprovalRequired) as exc_info:
+        pax_entry.pax_approval_handler("write_file", "path=demo.py")
+    assert "pax_tool_approval" in (exc_info.value.metadata or {})
+
+
+def test_repl_clear_history_keeps_decimal_cost(tmp_path: Path) -> None:
+    from decimal import Decimal
+
+    from agent_lab.model_factory import ModelSpec, ResolvedModel
+    from agent_lab.repl import ChatSession
+
+    cfg = AppConfig()
+    session = ChatSession(
+        resolved=ResolvedModel(
+            spec=ModelSpec(provider="deepseek", model_id="deepseek-v4-flash"),
+            model=TestModel(call_tools=[], custom_output_text="ok"),
+        ),
+        deps=WorkspaceDeps(workspace_root=tmp_path, permission_mode="read-only", config=cfg),
+        factory=ModelFactory(cfg),
+    )
+    session.clear_history()
+    assert isinstance(session.estimated_cost_usd, Decimal)
+    assert session.estimated_cost_usd + Decimal("0.01") == Decimal("0.01")
 
 
 def test_untrusted_workspace_plugins_are_not_executed_by_default(tmp_path: Path) -> None:

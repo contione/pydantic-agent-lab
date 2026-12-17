@@ -7,6 +7,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
@@ -20,7 +21,7 @@ _VALID_WORKTREE_SUFFIX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 def _handle_remove_readonly(
     func: Callable[[str], object],
     path: str,
-    _exc: BaseException,
+    _exc: object,
 ) -> None:
     os.chmod(path, stat.S_IWRITE)
     func(path)
@@ -107,7 +108,10 @@ def remove_worktree(session: WorktreeSession, *, delete_branch: bool = True) -> 
     """Remove the isolated Git worktree and optionally delete its temporary branch."""
     _git(session.repo_root, "worktree", "remove", "--force", str(session.worktree_path))
     if session.worktree_path.exists():
-        shutil.rmtree(session.worktree_path, onexc=_handle_remove_readonly)
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(session.worktree_path, onexc=_handle_remove_readonly)
+        else:
+            shutil.rmtree(session.worktree_path, onerror=_handle_remove_readonly)
     _git(session.repo_root, "worktree", "prune")
     if delete_branch:
         _git(session.repo_root, "branch", "-D", session.branch_name)
