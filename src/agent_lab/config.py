@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 DEFAULT_MODEL = "deepseek:deepseek-v4-flash"
 USER_CONFIG_PATH = Path.home() / ".mini_pup" / "config.toml"
@@ -42,6 +42,14 @@ class ProviderOverride(BaseModel):
     mode: ProviderMode = "auto"
     description: str = ""
 
+    @field_validator("base_url", "api_key_env", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
 
 class AppConfig(BaseModel):
     """Top-level configuration for mini-pup."""
@@ -55,7 +63,9 @@ def _merge_config_dict(base: AppConfig, raw: dict[str, Any]) -> AppConfig:
     """Merge a parsed TOML dictionary onto an existing AppConfig."""
     providers = dict(base.providers)
     raw_providers = raw.get("providers")
-    if isinstance(raw_providers, dict):
+    if raw_providers is not None:
+        if not isinstance(raw_providers, dict):
+            raise TypeError("'providers' must be a TOML table.")
         for name, cfg in raw_providers.items():
             if not isinstance(cfg, dict):
                 raise TypeError(f"Invalid provider config for '{name}': expected a TOML table.")
@@ -68,7 +78,9 @@ def _merge_config_dict(base: AppConfig, raw: dict[str, Any]) -> AppConfig:
 
     aliases = dict(base.aliases)
     raw_aliases = raw.get("aliases")
-    if isinstance(raw_aliases, dict):
+    if raw_aliases is not None:
+        if not isinstance(raw_aliases, dict):
+            raise TypeError("'aliases' must be a TOML table.")
         for alias, target in raw_aliases.items():
             if not isinstance(target, str) or not target.strip():
                 raise ValueError(f"Invalid alias '{alias}': target must be a non-empty string.")

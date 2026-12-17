@@ -217,3 +217,27 @@ def test_model_factory_detects_circular_chain_alias() -> None:
     cfg = AppConfig(aliases={"loop": "chain:loop,deepseek:deepseek-v4-flash"})
     with pytest.raises(ValueError, match="Circular model chain"):
         ModelFactory(cfg).create("loop")
+
+
+def test_markdown_splitter_flush_resets_unclosed_fence() -> None:
+    from agent_lab.ui import MarkdownBlockSplitter
+
+    splitter = MarkdownBlockSplitter()
+    assert splitter.feed("```python\nprint(1)\n") == []
+    flushed = splitter.flush()
+    assert flushed is not None and "print(1)" in flushed
+    # After flush, subsequent normal paragraphs must not remain trapped in a fence
+    assert splitter.feed("After tool.\n\n") == ["After tool."]
+
+
+def test_config_rejects_non_table_providers_and_normalizes_blank_fields(tmp_path: Path) -> None:
+    from agent_lab.config import ProviderOverride, load_config
+
+    override = ProviderOverride(base_url="   ", api_key_env="")
+    assert override.base_url is None
+    assert override.api_key_env is None
+
+    bad_toml = tmp_path / "bad.toml"
+    bad_toml.write_text('providers = "not-a-table"\n', encoding="utf-8")
+    with pytest.raises(TypeError, match="TOML table"):
+        load_config(config_path=bad_toml, cwd=tmp_path)

@@ -442,6 +442,8 @@ def format_swebench_prediction(
 
 def load_swebench_instances(jsonl_path: Path, *, limit: int | None = None) -> list[SWEBenchInstance]:
     """Load SWE-bench Lite instances from a JSONL file."""
+    if limit is not None and limit <= 0:
+        return []
     instances: list[SWEBenchInstance] = []
     for line in jsonl_path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()

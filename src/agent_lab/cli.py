@@ -81,8 +81,6 @@ def resolve_model(
 
 
 _MarkdownBlockSplitter = MarkdownBlockSplitter
-_format_usage_footer = format_usage_footer
-_render_markdown = render_markdown
 
 
 def _parse_permission_mode(permission: str) -> PermissionMode:
@@ -106,7 +104,7 @@ def _cli_approval_handler(action: str, detail: str) -> bool:
     border = "bold red" if is_dangerous else "yellow"
     title = f"⚠️  Approval Required: {action}"
     console.print()
-    console.print(Panel(detail, title=title, border_style=border))
+    console.print(Panel(escape_markup(detail), title=escape_markup(title), border_style=border))
     return typer.confirm("Allow this action?", default=False)
 
 
@@ -141,7 +139,7 @@ async def _run_streaming_ask(
         if not emitted_any:
             console.print()
             emitted_any = True
-        console.print(_render_markdown(block))
+        console.print(render_markdown(block))
         status.update(f"[cyan]Streaming with {resolved.spec.canonical}...[/cyan]")
         status.start()
 
@@ -156,7 +154,7 @@ async def _run_streaming_ask(
             if not emitted_any:
                 console.print()
                 emitted_any = True
-            console.print(_render_markdown(remaining))
+            console.print(render_markdown(remaining))
         if not emitted_any:
             console.print()
             emitted_any = True
@@ -208,7 +206,7 @@ async def _run_streaming_ask(
         if remaining := splitter.flush():
             if not emitted_any:
                 console.print()
-            console.print(_render_markdown(remaining))
+            console.print(render_markdown(remaining))
         raise
     finally:
         status.stop()
@@ -216,10 +214,10 @@ async def _run_streaming_ask(
     if remaining := splitter.flush():
         if not emitted_any:
             console.print()
-        console.print(_render_markdown(remaining))
+        console.print(render_markdown(remaining))
     elif not emitted_any and turn.output:
         console.print()
-        console.print(_render_markdown(turn.output))
+        console.print(render_markdown(turn.output))
 
     return turn
 
@@ -513,12 +511,7 @@ def ask(
 ) -> None:
     """Send a single prompt and render the response with token usage and latency."""
     load_dotenv()
-    if permission not in ("read-only", "ask", "full"):
-        console.print(
-            f"[bold red]Config Error:[/bold red] Invalid permission mode '{permission}'. "
-            "Choose from: read-only, ask, full."
-        )
-        raise typer.Exit(code=1)
+    perm_mode = _parse_permission_mode(permission)
 
     try:
         cfg = load_config(config_path=config)
@@ -546,7 +539,6 @@ def ask(
             f"[dim](branch {wt_session.branch_name})[/dim]"
         )
 
-    perm_mode = _parse_permission_mode(permission)
     deps = WorkspaceDeps(
         workspace_root=active_root,
         permission_mode=perm_mode,
@@ -561,7 +553,7 @@ def ask(
             turn = asyncio.run(_run_streaming_ask(prompt, resolved, deps=deps))
             console.print()
             console.print(
-                _format_usage_footer(
+                format_usage_footer(
                     model_name=resolved.spec.canonical,
                     elapsed=turn.elapsed_seconds,
                     ttft=turn.ttft_seconds,
@@ -599,10 +591,10 @@ def ask(
                 )
             elapsed = time.perf_counter() - start
             console.print()
-            console.print(_render_markdown(result.output))
+            console.print(render_markdown(result.output))
             console.print()
             console.print(
-                _format_usage_footer(
+                format_usage_footer(
                     model_name=resolved.spec.canonical,
                     elapsed=elapsed,
                     usage=result.usage,
@@ -715,7 +707,7 @@ def classify(
     console.print(table)
     console.print()
     console.print(
-        _format_usage_footer(
+        format_usage_footer(
             model_name=resolved.spec.canonical,
             elapsed=elapsed,
             usage=result.usage,
@@ -857,7 +849,7 @@ def chat(
         session=session,
         console=console,
         run_turn=_run_streaming_ask,
-        format_footer=lambda model_name, elapsed, usage, ttft: _format_usage_footer(
+        format_footer=lambda model_name, elapsed, usage, ttft: format_usage_footer(
             model_name=model_name,
             elapsed=elapsed,
             usage=usage,

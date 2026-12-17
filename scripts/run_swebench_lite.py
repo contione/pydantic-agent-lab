@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -54,7 +55,8 @@ TASK_PROMPT = (
 
 def _prediction_model_name(model_spec: str) -> str:
     """Build a filesystem-safe `model_name_or_path` for the official harness report."""
-    return f"contione-{model_spec.replace(':', '-')}"
+    safe = re.sub(r"[:/\\]+", "-", model_spec.strip())
+    return f"contione-{safe}"
 
 
 def _completed_instance_ids(out_path: Path) -> set[str]:

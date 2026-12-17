@@ -76,7 +76,7 @@ def create_intent_classifier(model: Model | str) -> Agent[WorkspaceDeps, CodeInt
             )
         if ctx.deps.can_write and output.blocked_by_permission:
             raise ModelRetry(
-                f"Permission mode is '{ctx.deps.permission_mode}' (writes allowed), "
+                f"Permission mode is '{ctx.deps.effective_permission_mode}' (writes allowed), "
                 "so blocked_by_permission MUST be False."
             )
         return output
