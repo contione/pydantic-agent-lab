@@ -153,7 +153,7 @@ class ModelFactory:
             compat_provider = OpenAICompatibleProvider(
                 spec.provider,
                 base_url=effective_base_url,
-                api_key=secret,
+                api_key=secret.get_secret_value() if secret is not None else None,
             )
             return ResolvedModel(
                 spec=spec,
@@ -177,7 +177,7 @@ class ModelFactory:
             kwargs["api_key"] = resolve_secret(
                 effective_api_key_env,
                 provider_name=spec.provider,
-            )
+            ).get_secret_value()
 
         def _custom_provider_factory(_name: str) -> Provider[Any]:
             return provider_cls(**kwargs)
