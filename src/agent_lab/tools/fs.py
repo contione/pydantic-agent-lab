@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from pydantic_ai import RunContext
@@ -98,6 +99,7 @@ def list_dir(
     lines: list[str] = [f"Directory: {rel_target} (max_depth={clamped_depth})"]
     emitted = 0
     truncated = 0
+    visited_dirs: set[Path] = {target.resolve()}
 
     def _walk(current: Path, depth: int) -> None:
         nonlocal emitted, truncated
@@ -110,21 +112,29 @@ def list_dir(
             return
 
         for entry in entries:
-            if entry.is_dir() and entry.name in DEFAULT_IGNORED_DIRS:
+            try:
+                resolved_entry = entry.resolve()
+            except OSError:
+                continue
+            if not resolved_entry.is_relative_to(root):
+                continue
+            is_dir = resolved_entry.is_dir()
+            if is_dir and entry.name in DEFAULT_IGNORED_DIRS:
                 continue
             if emitted >= clamped_limit:
                 truncated += 1
                 continue
 
             indent = "  " * (depth - 1)
-            if entry.is_dir():
+            if is_dir:
                 lines.append(f"{indent}{entry.name}/")
                 emitted += 1
-                if depth < clamped_depth:
+                if depth < clamped_depth and resolved_entry not in visited_dirs:
+                    visited_dirs.add(resolved_entry)
                     _walk(entry, depth + 1)
             else:
                 try:
-                    size_str = _format_size(entry.stat().st_size)
+                    size_str = _format_size(resolved_entry.stat().st_size)
                 except OSError:
                     size_str = "?"
                 lines.append(f"{indent}{entry.name} ({size_str})")
@@ -194,6 +204,9 @@ def read_file(
         line_no = start + offset
         rendered = f"{line_no:>4} | {line}"
         if char_count + len(rendered) + 1 > MAX_READ_CHARS:
+            if not formatted:
+                formatted.append(f"{rendered[:MAX_READ_CHARS]}... [line truncated]")
+                last_included_line = line_no
             char_truncated = True
             break
         formatted.append(rendered)
@@ -254,10 +267,11 @@ def grep_search(
     matches: list[str] = []
     truncated = False
 
-    def _iter_files(base: Path) -> list[Path]:
+    def _iter_files(base: Path) -> Iterator[Path]:
         if base.is_file():
-            return [base]
-        found: list[Path] = []
+            yield base
+            return
+        visited_dirs: set[Path] = {base.resolve()}
         stack = [base]
         while stack:
             current = stack.pop()
@@ -267,15 +281,21 @@ def grep_search(
                 continue
             dirs: list[Path] = []
             for entry in entries:
-                if entry.is_dir():
-                    if entry.name not in DEFAULT_IGNORED_DIRS:
+                try:
+                    resolved_entry = entry.resolve()
+                except OSError:
+                    continue
+                if not resolved_entry.is_relative_to(root):
+                    continue
+                if resolved_entry.is_dir():
+                    if entry.name not in DEFAULT_IGNORED_DIRS and resolved_entry not in visited_dirs:
+                        visited_dirs.add(resolved_entry)
                         dirs.append(entry)
-                elif entry.is_file() and (
+                elif resolved_entry.is_file() and (
                     file_glob is None or fnmatch.fnmatch(entry.name, file_glob)
                 ):
-                    found.append(entry)
+                    yield entry
             stack.extend(reversed(dirs))
-        return found
 
     for file_path in _iter_files(target):
         try:

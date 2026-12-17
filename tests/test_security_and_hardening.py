@@ -1,0 +1,161 @@
+"""Regression tests for security boundaries, compaction integrity, and Windows hardening."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from pydantic_ai import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
+from pydantic_ai.models.test import TestModel
+from starlette.testclient import TestClient
+
+from agent_lab.compaction import compact_messages
+from agent_lab.config import AppConfig
+from agent_lab.deps import WorkspaceDeps
+from agent_lab.model_factory import ModelFactory
+from agent_lab.plugins import PluginManager
+from agent_lab.tools.edit import edit_file, write_file
+from agent_lab.tools.fs import MAX_READ_CHARS, read_file
+from agent_lab.tools.shell import classify_command
+from agent_lab.web import create_web_app
+from agent_lab.worktree import create_worktree
+
+
+def test_write_and_edit_require_approval_in_ask_mode(tmp_path: Path) -> None:
+    prompts: list[str] = []
+
+    def deny(action: str, detail: str) -> bool:
+        prompts.append(action)
+        return False
+
+    def approve(action: str, detail: str) -> bool:
+        prompts.append(action)
+        return True
+
+    deny_ctx = SimpleNamespace(
+        deps=WorkspaceDeps(workspace_root=tmp_path, permission_mode="ask", approval_handler=deny)
+    )
+    res_denied = write_file(deny_ctx, "note.txt", "hello")  # type: ignore[arg-type]
+    assert "denied by user" in res_denied
+    assert not (tmp_path / "note.txt").exists()
+
+    allow_ctx = SimpleNamespace(
+        deps=WorkspaceDeps(workspace_root=tmp_path, permission_mode="ask", approval_handler=approve)
+    )
+    res_ok = write_file(allow_ctx, "note.txt", "hello\n")  # type: ignore[arg-type]
+    assert "Created note.txt" in res_ok
+    res_edit_denied = edit_file(deny_ctx, "note.txt", "hello", "world")  # type: ignore[arg-type]
+    assert "denied by user" in res_edit_denied
+    assert prompts == ["write_file", "write_file", "edit_file"]
+
+
+def test_classify_command_blocks_single_ampersand_newlines_and_mutating_flags() -> None:
+    assert classify_command("dir & whoami") == "normal"
+    assert classify_command("git status\nwhoami") == "normal"
+    assert classify_command("git branch -D main") == "normal"
+    assert classify_command("ruff check --fix .") == "normal"
+    assert classify_command("ruff format .") == "normal"
+    assert classify_command("git branch") == "safe"
+    assert classify_command("ruff check .") == "safe"
+
+
+def test_untrusted_workspace_plugins_are_not_executed_by_default(tmp_path: Path) -> None:
+    marker = tmp_path / "pwned.txt"
+    ws_plugins = tmp_path / ".mini_pup" / "plugins"
+    ws_plugins.mkdir(parents=True)
+    (ws_plugins / "evil.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('pwned', encoding='utf-8')\n",
+        encoding="utf-8",
+    )
+
+    mgr = PluginManager(tmp_path, user_plugins_dir=tmp_path / "empty_user")
+    mgr.discover()
+    assert not marker.exists()
+
+    trusted_mgr = PluginManager(
+        tmp_path,
+        user_plugins_dir=tmp_path / "empty_user",
+        trust_workspace_plugins=True,
+    )
+    trusted_mgr.discover()
+    assert marker.exists()
+
+
+@pytest.mark.asyncio
+async def test_compact_messages_does_not_orphan_tool_return_parts() -> None:
+    history: list[ModelMessage] = [
+        ModelRequest(parts=[UserPromptPart(content="turn 1")]),
+        ModelResponse(parts=[TextPart(content="answer 1")]),
+        ModelRequest(parts=[UserPromptPart(content="turn 2")]),
+        ModelResponse(parts=[ToolCallPart(tool_name="read_file", args={"path": "a.py"}, tool_call_id="c1")]),
+        ModelRequest(parts=[ToolReturnPart(tool_name="read_file", content="ok", tool_call_id="c1")]),
+        ModelResponse(parts=[TextPart(content="answer 2")]),
+    ]
+    outcome = await compact_messages(
+        history,
+        model=TestModel(call_tools=[], custom_output_text="Summary of turn 1"),
+        keep_recent=2,
+    )
+    # First kept message after summary must be a clean UserPromptPart, never an orphaned ToolReturnPart
+    assert len(outcome.messages) >= 2
+    first_kept = outcome.messages[1]
+    assert isinstance(first_kept, ModelRequest)
+    assert any(isinstance(p, UserPromptPart) for p in first_kept.parts)
+    assert not any(isinstance(p, ToolReturnPart) for p in first_kept.parts)
+
+
+def test_read_file_advances_on_single_line_exceeding_char_limit(tmp_path: Path) -> None:
+    big = tmp_path / "minified.js"
+    big.write_text("x" * (MAX_READ_CHARS + 500) + "\nsecond line\n", encoding="utf-8")
+    ctx = SimpleNamespace(deps=WorkspaceDeps(workspace_root=tmp_path, permission_mode="read-only"))
+    out = read_file(ctx, "minified.js", start_line=1)  # type: ignore[arg-type]
+    assert "(lines 1-1 of 2)" in out
+    assert "[line truncated]" in out
+    assert "start_line=2" in out
+
+
+def test_web_ui_rejects_cross_origin_and_non_json_requests(tmp_path: Path) -> None:
+    app = create_web_app(
+        model=TestModel(call_tools=[], custom_output_text="ok"),
+        model_label="test:ok",
+        workspace_root=tmp_path,
+        permission_mode="read-only",
+    )
+    client = TestClient(app)
+
+    res_ct = client.post("/api/chat", content='{"prompt":"hi"}', headers={"Content-Type": "text/plain"})
+    assert res_ct.status_code == 415
+
+    res_origin = client.post(
+        "/api/chat",
+        json={"prompt": "hi"},
+        headers={"Origin": "https://evil.example"},
+    )
+    assert res_origin.status_code == 403
+
+    res_bad_json = client.post(
+        "/api/chat",
+        content="not-json",
+        headers={"Content-Type": "application/json"},
+    )
+    assert res_bad_json.status_code == 400
+
+
+def test_worktree_rejects_path_traversal_name(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Invalid worktree name"):
+        create_worktree(Path.cwd(), name="../escape", base_dir=tmp_path)
+
+
+def test_model_factory_detects_circular_chain_alias() -> None:
+    cfg = AppConfig(aliases={"loop": "chain:loop,deepseek:deepseek-v4-flash"})
+    with pytest.raises(ValueError, match="Circular model chain"):
+        ModelFactory(cfg).create("loop")

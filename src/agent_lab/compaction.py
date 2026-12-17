@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import tiktoken
-from pydantic_ai import Agent, ModelMessage, ModelRequest, UserPromptPart
+from pydantic_ai import Agent, ModelMessage, ModelRequest, ToolReturnPart, UserPromptPart
 from pydantic_ai.models import Model, infer_model_profile
 
 DEFAULT_CONTEXT_WINDOW = 128_000
@@ -14,7 +14,7 @@ DEFAULT_COMPACT_THRESHOLD = 0.80
 DEFAULT_KEEP_RECENT_MESSAGES = 2
 
 _COMPACTION_INSTRUCTIONS = (
-    "You are a conversation compactor for mini-pup, a coding agent. "
+    "You are a conversation compactor for Contione, a coding agent. "
     "Summarize the earlier conversation history into a concise, high-signal working memory "
     "so the coding session can continue without losing critical context. "
     "Preserve: (1) user goals & explicit constraints/secrets, (2) files inspected or modified, "
@@ -143,6 +143,28 @@ def _format_transcript(messages: Sequence[ModelMessage]) -> str:
     return "\n\n".join(lines)
 
 
+def _is_turn_start(message: ModelMessage) -> bool:
+    """Return True if `message` is a clean user-turn start (no orphaned tool returns)."""
+    if not isinstance(message, ModelRequest):
+        return False
+    has_user = any(isinstance(p, UserPromptPart) for p in message.parts)
+    has_tool_return = any(isinstance(p, ToolReturnPart) for p in message.parts)
+    return has_user and not has_tool_return
+
+
+def _find_safe_split_index(messages: list[ModelMessage], target: int) -> int:
+    """Align `target` to a clean turn boundary so `ToolCallPart`/`ToolReturnPart` stay paired."""
+    if target >= len(messages):
+        return len(messages)
+    for idx in range(target, 0, -1):
+        if _is_turn_start(messages[idx]):
+            return idx
+    for idx in range(target + 1, len(messages)):
+        if _is_turn_start(messages[idx]):
+            return idx
+    return 0
+
+
 async def compact_messages(
     messages: Sequence[ModelMessage],
     *,
@@ -164,7 +186,17 @@ async def compact_messages(
             messages=before_list,
         )
 
-    split_at = len(before_list) - keep_recent if keep_recent > 0 else len(before_list)
+    raw_split = len(before_list) - keep_recent if keep_recent > 0 else len(before_list)
+    split_at = _find_safe_split_index(before_list, raw_split) if keep_recent > 0 else len(before_list)
+    if split_at <= 0:
+        return CompactionOutcome(
+            before_tokens=before_tokens,
+            after_tokens=before_tokens,
+            before_messages=len(before_list),
+            after_messages=len(before_list),
+            summary="",
+            messages=before_list,
+        )
     older = before_list[:split_at]
     recent = before_list[split_at:]
 

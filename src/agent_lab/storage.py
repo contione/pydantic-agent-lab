@@ -171,9 +171,10 @@ class SessionStore:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM sessions WHERE id = ?", (query,)).fetchone()
             if row is None:
+                escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
                 matches = conn.execute(
-                    "SELECT * FROM sessions WHERE id LIKE ? ORDER BY updated_at DESC LIMIT 2",
-                    (f"{query}%",),
+                    "SELECT * FROM sessions WHERE id LIKE ? ESCAPE '\\' ORDER BY updated_at DESC LIMIT 2",
+                    (f"{escaped}%",),
                 ).fetchall()
                 if len(matches) == 1:
                     row = matches[0]

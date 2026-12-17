@@ -28,7 +28,7 @@ from agent_lab.capabilities import default_capabilities
 from agent_lab.deps import WorkspaceDeps
 
 DEFAULT_INSTRUCTIONS = (
-    "You are mini-pup, a concise and helpful AI coding assistant built with pydantic-ai. "
+    "You are Contione, a concise and helpful AI coding assistant built with pydantic-ai. "
     "Answer clearly and directly. When asked about files or code in the workspace, "
     "use the available workspace tools to inspect actual files instead of guessing."
 )

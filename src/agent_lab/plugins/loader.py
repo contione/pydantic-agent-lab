@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,7 +19,12 @@ logger = logging.getLogger(__name__)
 
 USER_PLUGINS_DIR = Path.home() / ".mini_pup" / "plugins"
 PLUGIN_STATE_PATH = Path.home() / ".mini_pup" / "plugins_state.json"
-BUILTIN_PLUGINS_DIR = Path(__file__).resolve().parents[3] / "plugins"
+_PACKAGED_PLUGINS_DIR = Path(__file__).resolve().parents[1] / "_builtin" / "plugins"
+BUILTIN_PLUGINS_DIR = (
+    _PACKAGED_PLUGINS_DIR
+    if _PACKAGED_PLUGINS_DIR.is_dir()
+    else Path(__file__).resolve().parents[3] / "plugins"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +45,12 @@ def _load_module_from_file(path: Path) -> Any:
     if spec is None or spec.loader is None:
         raise ImportError(f"Could not create module spec for plugin '{path}'.")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[module_name] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
     return module
 
 
@@ -52,11 +64,17 @@ class PluginManager:
         user_plugins_dir: Path = USER_PLUGINS_DIR,
         builtin_plugins_dir: Path = BUILTIN_PLUGINS_DIR,
         state_path: Path = PLUGIN_STATE_PATH,
+        trust_workspace_plugins: bool | None = None,
     ) -> None:
         self.workspace_root = workspace_root.expanduser().resolve()
         self.user_plugins_dir = user_plugins_dir
         self.builtin_plugins_dir = builtin_plugins_dir
         self.state_path = state_path
+        if trust_workspace_plugins is None:
+            env_val = os.environ.get("CONTIONE_TRUST_WORKSPACE_PLUGINS", "").strip().lower()
+            self.trust_workspace_plugins = env_val in {"1", "true", "yes"}
+        else:
+            self.trust_workspace_plugins = trust_workspace_plugins
 
     def _read_disabled(self) -> set[str]:
         if not self.state_path.is_file():
@@ -65,7 +83,11 @@ class PluginManager:
             data = json.loads(self.state_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return set()
+        if not isinstance(data, dict):
+            return set()
         disabled = data.get("disabled", [])
+        if not isinstance(disabled, list):
+            return set()
         return {str(item) for item in disabled if isinstance(item, str)}
 
     def _write_disabled(self, disabled: set[str]) -> None:
@@ -88,8 +110,9 @@ class PluginManager:
         roots: list[tuple[str, Path]] = [
             ("builtin", self.builtin_plugins_dir),
             ("user", self.user_plugins_dir),
-            ("workspace", self.workspace_root / ".mini_pup" / "plugins"),
         ]
+        if self.trust_workspace_plugins:
+            roots.append(("workspace", self.workspace_root / ".mini_pup" / "plugins"))
         found: dict[str, LoadedPlugin] = {}
 
         for source, directory in roots:

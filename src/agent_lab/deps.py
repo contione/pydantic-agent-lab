@@ -48,9 +48,10 @@ class WorkspaceDeps:
 
     def context_summary(self) -> str:
         """Format workspace runtime context for dynamic agent instructions."""
+        mode = self.effective_permission_mode
         return (
             f"Workspace root: {self.workspace_root}\n"
-            f"Permission mode: {self.permission_mode} "
-            f"(writes {'allowed' if self.can_write else 'forbidden'})\n"
+            f"Permission mode: {mode} "
+            f"(writes {'allowed' if mode != 'read-only' else 'forbidden'})\n"
             f"Default model: {self.config.default_model}"
         )

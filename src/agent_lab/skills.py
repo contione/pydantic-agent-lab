@@ -5,13 +5,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
 from pydantic_ai import RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent_lab.deps import WorkspaceDeps
 
 USER_SKILLS_DIR = Path.home() / ".mini_pup" / "skills"
-BUILTIN_SKILLS_DIR = Path(__file__).resolve().parents[2] / "skills"
+_PACKAGED_SKILLS_DIR = Path(__file__).resolve().parent / "_builtin" / "skills"
+BUILTIN_SKILLS_DIR = (
+    _PACKAGED_SKILLS_DIR
+    if _PACKAGED_SKILLS_DIR.is_dir()
+    else Path(__file__).resolve().parents[2] / "skills"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,14 +41,22 @@ def parse_skill_frontmatter(skill_file: Path, *, source: str) -> SkillMeta | Non
     if not lines or lines[0].strip() != "---":
         return None
 
-    meta: dict[str, str] = {}
-    for line in lines[1:]:
-        stripped = line.strip()
-        if stripped == "---":
+    closing_idx: int | None = None
+    for idx, line in enumerate(lines[1:], start=1):
+        if line.strip() == "---":
+            closing_idx = idx
             break
-        if ":" in stripped and not stripped.startswith("#"):
-            key, val = stripped.split(":", 1)
-            meta[key.strip().lower()] = val.strip().strip('"').strip("'")
+    if closing_idx is None:
+        return None
+
+    try:
+        raw_meta = yaml.safe_load("\n".join(lines[1:closing_idx]))
+    except yaml.YAMLError:
+        return None
+    if not isinstance(raw_meta, dict):
+        return None
+
+    meta = {str(k).strip().lower(): str(v).strip() for k, v in raw_meta.items() if v is not None}
 
     name = meta.get("name", "").strip() or skill_file.parent.name
     description = meta.get("description", "").strip()

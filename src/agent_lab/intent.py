@@ -43,7 +43,7 @@ class CodeIntent(BaseModel):
 
 
 CLASSIFIER_INSTRUCTIONS = (
-    "You are a coding request intent classifier for mini-pup. "
+    "You are a coding request intent classifier for Contione. "
     "Analyze the user's request and return a strictly typed CodeIntent object. "
     "Be concise and accurate. If the workspace permission mode is 'read-only' and "
     "the task requires modifying files or executing mutating commands, set "

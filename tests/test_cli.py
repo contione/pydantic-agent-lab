@@ -13,7 +13,7 @@ runner = CliRunner()
 def test_status_command() -> None:
     result = runner.invoke(cli.app, ["status"])
     assert result.exit_code == 0
-    assert "mini-pup" in result.stdout
+    assert "Contione" in result.stdout
 
 
 def test_no_subcommand_defaults_to_chat(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -33,7 +33,7 @@ def test_web_ui_health_index_and_sse_chat(tmp_path: Path) -> None:
 
     index = client.get("/")
     assert index.status_code == 200
-    assert f"mini-pup v{__version__}" in index.text
+    assert f"Contione v{__version__}" in index.text
 
     resp = client.post("/api/chat", json={"prompt": "Say hello"})
     assert resp.status_code == 200

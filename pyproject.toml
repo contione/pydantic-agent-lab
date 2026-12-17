@@ -1,6 +1,6 @@
 [project]
 name = "contione"
-version = "1.0.5"
+version = "1.0.6"
 description = "A strongly-typed, capability-driven Python Coding Agent built on pydantic-ai and pydantic-ai-pax."
 readme = "README.md"
 license = { text = "MIT" }
@@ -59,6 +59,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent_lab"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills" = "agent_lab/_builtin/skills"
+"plugins" = "agent_lab/_builtin/plugins"
 
 [tool.ruff]
 line-length = 100
