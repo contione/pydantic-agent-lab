@@ -89,6 +89,11 @@ _INDEX_HTML = """<!doctype html>
             t.className = "tool";
             t.textContent = "🔧 " + evt.name + "(" + evt.args + ")";
             log.insertBefore(t, botEl);
+          } else if (evt.type === "error") {
+            const errEl = document.createElement("div");
+            errEl.style.color = "#fb7185";
+            errEl.textContent = "Error: " + evt.message;
+            log.appendChild(errEl);
           } else if (evt.type === "done") {
             const m = document.createElement("div");
             m.className = "meta";
@@ -194,7 +199,12 @@ def create_web_app(
                         break
                     yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
             finally:
-                await task
+                if not task.done():
+                    task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
         return StreamingResponse(_stream(), media_type="text/event-stream")
 
