@@ -25,8 +25,11 @@ MAX_SHELL_OUTPUT_CHARS = 12_000
 
 _SHELL_META_PATTERN = re.compile(r"([&;|><`\r\n]|\$\()")
 _MUTATING_SAFE_ARG_PATTERN = re.compile(
-    r"(^|\s)(--fix|--unsafe-fixes|--delete|--move|--copy|-[dDmMcC]\b|format\b)",
+    r"(^|\s)(--fix|--unsafe-fixes|format\b)",
     re.IGNORECASE,
+)
+_GIT_BRANCH_READONLY_FLAGS: frozenset[str] = frozenset(
+    {"-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--list", "--show-current", "--merged", "--no-merged"}
 )
 
 _DANGEROUS_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -89,7 +92,13 @@ def classify_command(command: str) -> CommandRisk:
     lowered = stripped.lower()
     for prefix in _SAFE_PREFIXES:
         if lowered == prefix.strip() or lowered.startswith(f"{prefix.strip()} "):
-            if (lowered.startswith(("git branch", "ruff", "uv run ruff"))) and _MUTATING_SAFE_ARG_PATTERN.search(stripped):
+            if lowered == "git branch" or lowered.startswith("git branch "):
+                args = lowered.split()[2:]
+                if any(arg not in _GIT_BRANCH_READONLY_FLAGS for arg in args):
+                    return "normal"
+            elif lowered.startswith(("ruff", "uv run ruff")) and _MUTATING_SAFE_ARG_PATTERN.search(
+                stripped
+            ):
                 return "normal"
             return "safe"
 

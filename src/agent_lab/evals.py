@@ -357,14 +357,21 @@ async def run_single_eval(
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=30)
-            if proc.returncode != 0:
+            try:
+                stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=30)
+            except TimeoutError:
+                proc.kill()
+                await proc.communicate()
                 passed = False
-                combined = (
-                    stdout_b.decode("utf-8", errors="replace")
-                    + stderr_b.decode("utf-8", errors="replace")
-                ).strip()
-                details.append(f"verify_cmd failed (rc={proc.returncode}): {combined[-300:]}")
+                details.append("verify_cmd timed out after 30s")
+            else:
+                if proc.returncode != 0:
+                    passed = False
+                    combined = (
+                        stdout_b.decode("utf-8", errors="replace")
+                        + stderr_b.decode("utf-8", errors="replace")
+                    ).strip()
+                    details.append(f"verify_cmd failed (rc={proc.returncode}): {combined[-300:]}")
 
     elapsed = time.perf_counter() - start
     cost = estimate_turn_cost_usd(
@@ -453,6 +460,8 @@ def _run_git(repo_dir: Path, *args: str) -> str:
         cwd=repo_dir,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=True,
     )
     return proc.stdout

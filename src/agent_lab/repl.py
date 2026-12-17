@@ -200,7 +200,7 @@ class ChatSession:
         self.title = ""
         self.usage = RunUsage()
         self.turn_count = 0
-        self.estimated_cost_usd = 0.0
+        self.estimated_cost_usd = Decimal(0)
         self.has_unpriced_turns = False
         self.turn_records.clear()
 

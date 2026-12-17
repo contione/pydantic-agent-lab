@@ -61,7 +61,12 @@ def pax_approval_handler(action: str, detail: str) -> bool:
     """Honor Pax `/permissions full`, otherwise defer to Pax's interactive approval picker."""
     if _pax_is_full_access():
         return True
-    raise ApprovalRequired(metadata={"action": action, "detail": detail})
+    try:
+        from pydantic_ai_pax.runtime.permissions import require_tool_approval
+
+        raise require_tool_approval(f"{action}: {detail}")
+    except ImportError:
+        raise ApprovalRequired(metadata={"action": action, "detail": detail}) from None
 
 
 def build_pax_agent(
@@ -90,20 +95,26 @@ def build_pax_agent(
         )
         resolved_model = resolved.model
 
+    initial_pax = _pax_permission_mode(permission)
+
+    def _resolve_permission() -> PermissionMode:
+        live = _pax_permission_mode(permission)
+        if live != initial_pax or permission == "ask":
+            return live
+        return permission
+
     deps = WorkspaceDeps(
         workspace_root=workspace_root,
         permission_mode=permission,
         config=cfg,
         approval_handler=approval_handler or pax_approval_handler,
-        permission_resolver=(
-            lambda: _pax_permission_mode(permission) if permission == "ask" else permission
-        ),
+        permission_resolver=_resolve_permission,
     )
     plugin_caps = PluginManager(workspace_root).active_capabilities()
     mcp_toolsets = build_mcp_toolsets(
         load_mcp_config(workspace_root),
         cwd=workspace_root,
-        allow_project_stdio=(permission != "read-only"),
+        allow_project_stdio=(deps.effective_permission_mode != "read-only"),
     )
     agent = create_agent(
         model=resolved_model,

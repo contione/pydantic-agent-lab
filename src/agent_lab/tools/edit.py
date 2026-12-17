@@ -117,9 +117,6 @@ def write_file(
         content: Full UTF-8 text content to write.
         overwrite: Set True to replace an existing file (default: False; prefer `edit_file`).
     """
-    if err := _authorize_write(ctx, "write_file", f"path={path} (overwrite={overwrite})"):
-        return err
-
     try:
         target = resolve_workspace_path(ctx.deps.workspace_root, path)
     except ValueError as exc:
@@ -136,11 +133,15 @@ def write_file(
                 f"Error: file '{path}' already exists. "
                 "Prefer `edit_file` for targeted changes, or pass overwrite=True."
             )
+        if err := _authorize_write(ctx, "write_file", f"path={path} (overwrite={overwrite})"):
+            return err
         try:
             old_text, newline, has_bom = _read_text_with_style(target)
         except OSError as exc:
             return f"Error: cannot read '{path}': {exc}"
     else:
+        if err := _authorize_write(ctx, "write_file", f"path={path} (overwrite={overwrite})"):
+            return err
         old_text = ""
 
     normalized_content = content.replace("\r\n", "\n")
@@ -173,9 +174,6 @@ def edit_file(
         new_text: Replacement text.
         replace_all: Replace every occurrence instead of requiring a unique match (default: False).
     """
-    if err := _authorize_write(ctx, "edit_file", f"path={path} (replace_all={replace_all})"):
-        return err
-
     if not old_text:
         return "Error: `old_text` must be non-empty."
     if old_text == new_text:
@@ -190,6 +188,9 @@ def edit_file(
         return f"Error: file '{path}' does not exist."
     if not target.is_file():
         return f"Error: '{path}' is not a regular file."
+
+    if err := _authorize_write(ctx, "edit_file", f"path={path} (replace_all={replace_all})"):
+        return err
 
     try:
         with target.open("rb") as fh:
