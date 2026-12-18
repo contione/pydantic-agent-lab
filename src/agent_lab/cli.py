@@ -68,6 +68,7 @@ def resolve_model(
     model_spec: str | None = None,
     base_url: str | None = None,
     api_key_env: str | None = None,
+    reasoning_effort: str | None = None,
     config_path: Path | None = None,
 ) -> ResolvedModel:
     """Load config and resolve a model spec via ModelFactory."""
@@ -77,6 +78,7 @@ def resolve_model(
         model_spec=model_spec,
         base_url=base_url,
         api_key_env=api_key_env,
+        reasoning_effort=reasoning_effort,
     )
 
 
@@ -193,6 +195,7 @@ async def _run_streaming_ask(
         turn = await ask_stream(
             prompt,
             model=resolved.model,
+            model_settings=resolved.model_settings,
             deps=active_deps,
             message_history=message_history,
             extra_capabilities=plugin_capabilities,
@@ -476,6 +479,10 @@ def ask(
         str | None,
         typer.Option("--api-key-env", help="Override environment variable name storing the API key."),
     ] = None,
+    reasoning: Annotated[
+        str | None,
+        typer.Option("--reasoning", help="Reasoning effort level (e.g. low, medium, high, xhigh)."),
+    ] = None,
     config: Annotated[
         Path | None,
         typer.Option("--config", "-c", help="Optional path to a TOML config file."),
@@ -519,6 +526,7 @@ def ask(
             model_spec=model,
             base_url=base_url,
             api_key_env=api_key_env,
+            reasoning_effort=reasoning,
             config_path=config,
         )
     except (FileNotFoundError, TypeError, ValueError) as exc:
@@ -585,6 +593,7 @@ def ask(
                 result = ask_once(
                     prompt,
                     model=resolved.model,
+                    model_settings=resolved.model_settings,
                     deps=active_deps,
                     extra_capabilities=plugin_capabilities,
                     extra_toolsets=mcp_toolsets,
@@ -776,6 +785,10 @@ def chat(
             help="Terminal UI mode: auto (Pax TUI in TTY, classic in pipes), pax, or classic.",
         ),
     ] = "auto",
+    reasoning: Annotated[
+        str | None,
+        typer.Option("--reasoning", help="Reasoning effort level (e.g. low, medium, high, xhigh)."),
+    ] = None,
 ) -> None:
     """Start an interactive multi-turn chat powered by Pydantic AI Pax TUI (or classic REPL)."""
     load_dotenv()
@@ -797,6 +810,7 @@ def chat(
                 model_spec=model,
                 base_url=base_url,
                 api_key_env=api_key_env,
+                reasoning_effort=reasoning,
                 workspace=workspace,
                 permission=perm_mode,
                 config_path=config,
@@ -818,6 +832,7 @@ def chat(
             model_spec=model,
             base_url=base_url,
             api_key_env=api_key_env,
+            reasoning_effort=reasoning,
             config_path=config,
         )
     except (FileNotFoundError, TypeError, ValueError) as exc:
@@ -831,7 +846,13 @@ def chat(
         approval_handler=_cli_approval_handler,
     )
     store = SessionStore(db_path=db)
-    session = ChatSession(resolved=resolved, deps=deps, factory=factory, store=store)
+    session = ChatSession(
+        resolved=resolved,
+        deps=deps,
+        factory=factory,
+        store=store,
+        context_window_override=cfg.effective_context_window(resolved.spec.provider),
+    )
 
     if resume is not None:
         try:

@@ -241,3 +241,36 @@ def test_config_rejects_non_table_providers_and_normalizes_blank_fields(tmp_path
     bad_toml.write_text('providers = "not-a-table"\n', encoding="utf-8")
     with pytest.raises(TypeError, match="TOML table"):
         load_config(config_path=bad_toml, cwd=tmp_path)
+
+
+def test_openai_responses_gateway_and_reasoning_effort(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from pydantic_ai.models.openai import OpenAIResponsesModel
+
+    from agent_lab.config import load_config
+
+    monkeypatch.setenv("CUSTOM_TEST_KEY", "sk-test-123")
+    cfg_file = tmp_path / "mini-pup.toml"
+    cfg_file.write_text(
+        'default_model = "custom:gpt-6.3-astra"\n'
+        'context_window = 500000\n\n'
+        "[providers.custom]\n"
+        'base_url = "https://example.invalid/v1"\n'
+        'api_key_env = "CUSTOM_TEST_KEY"\n'
+        'mode = "openai-responses"\n'
+        'reasoning_effort = "xhigh"\n',
+        encoding="utf-8",
+    )
+    cfg = load_config(config_path=cfg_file, cwd=tmp_path)
+    assert cfg.effective_context_window("custom") == 500000
+
+    resolved = ModelFactory(cfg).create()
+    assert isinstance(resolved.model, OpenAIResponsesModel)
+    assert resolved.model_settings == {"openai_reasoning_effort": "xhigh"}
+    assert resolved.model.settings == {"openai_reasoning_effort": "xhigh"}
+
+    # CLI override takes precedence over config
+    override_res = ModelFactory(cfg).create(reasoning_effort="medium")
+    assert override_res.model_settings == {"openai_reasoning_effort": "medium"}

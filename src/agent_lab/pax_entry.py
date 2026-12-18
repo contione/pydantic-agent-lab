@@ -74,6 +74,7 @@ def build_pax_agent(
     model_spec: str | None = None,
     base_url: str | None = None,
     api_key_env: str | None = None,
+    reasoning_effort: str | None = None,
     workspace: Path | None = None,
     permission: PermissionMode = "ask",
     config_path: Path | None = None,
@@ -85,6 +86,7 @@ def build_pax_agent(
     workspace_root = (workspace or Path.cwd()).resolve()
     cfg = load_config(config_path=config_path, cwd=workspace_root)
     resolved_model: Model | str
+    resolved_settings = None
     if model_override is not None:
         resolved_model = model_override
     else:
@@ -92,8 +94,10 @@ def build_pax_agent(
             model_spec,
             base_url=base_url,
             api_key_env=api_key_env,
+            reasoning_effort=reasoning_effort,
         )
         resolved_model = resolved.model
+        resolved_settings = resolved.model_settings
 
     initial_pax = _pax_permission_mode(permission)
     pax_overridden = False
@@ -122,6 +126,7 @@ def build_pax_agent(
     )
     agent = create_agent(
         model=resolved_model,
+        model_settings=resolved_settings,
         extra_capabilities=plugin_caps,
         extra_toolsets=mcp_toolsets,
     )

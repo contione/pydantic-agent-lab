@@ -136,9 +136,11 @@ def create_web_app(
     """Create the local Starlette ASGI app with SSE streaming `/api/chat`."""
     active_model: Model | str
     active_label: str
+    active_settings = None
     if resolved is not None:
         active_model = resolved.model
         active_label = resolved.spec.canonical
+        active_settings = resolved.model_settings
     elif model is not None:
         active_model = model
         active_label = model_label or str(model)
@@ -146,6 +148,7 @@ def create_web_app(
         default_res = ModelFactory().create()
         active_model = default_res.model
         active_label = default_res.spec.canonical
+        active_settings = default_res.model_settings
 
     deps = WorkspaceDeps(
         workspace_root=workspace_root or Path.cwd(),
@@ -204,6 +207,7 @@ def create_web_app(
                 turn = await ask_stream(
                     prompt,
                     model=active_model,
+                    model_settings=active_settings,
                     deps=deps,
                     on_delta=lambda chunk: queue.put_nowait({"type": "delta", "text": chunk}),
                     on_tool_call=lambda name, args: queue.put_nowait(

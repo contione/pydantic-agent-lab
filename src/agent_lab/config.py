@@ -14,8 +14,9 @@ USER_CONFIG_PATH = Path.home() / ".mini_pup" / "config.toml"
 PROJECT_CONFIG_FILENAME = "mini-pup.toml"
 CONFIG_ENV_VAR = "MINI_PUP_CONFIG"
 MODEL_ENV_VAR = "MINI_PUP_MODEL"
+REASONING_EFFORT_ENV_VAR = "CONTIONE_REASONING_EFFORT"
 
-ProviderMode = Literal["auto", "openai-compatible"]
+ProviderMode = Literal["auto", "openai-compatible", "openai-responses"]
 
 
 class MissingSecretError(ValueError):
@@ -41,8 +42,10 @@ class ProviderOverride(BaseModel):
     api_key_env: str | None = None
     mode: ProviderMode = "auto"
     description: str = ""
+    reasoning_effort: str | None = None
+    context_window: int | None = None
 
-    @field_validator("base_url", "api_key_env", mode="before")
+    @field_validator("base_url", "api_key_env", "reasoning_effort", mode="before")
     @classmethod
     def _empty_str_to_none(cls, value: object) -> object:
         if isinstance(value, str):
@@ -50,13 +53,44 @@ class ProviderOverride(BaseModel):
             return stripped or None
         return value
 
+    @field_validator("context_window")
+    @classmethod
+    def _positive_context_window(cls, value: int | None) -> int | None:
+        if value is not None and value <= 0:
+            raise ValueError("'context_window' must be a positive integer.")
+        return value
+
 
 class AppConfig(BaseModel):
-    """Top-level configuration for mini-pup."""
+    """Top-level configuration for Contione."""
 
     default_model: str = DEFAULT_MODEL
+    reasoning_effort: str | None = None
+    context_window: int | None = None
     providers: dict[str, ProviderOverride] = Field(default_factory=dict)
     aliases: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("reasoning_effort", mode="before")
+    @classmethod
+    def _empty_effort_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    @field_validator("context_window")
+    @classmethod
+    def _positive_app_context_window(cls, value: int | None) -> int | None:
+        if value is not None and value <= 0:
+            raise ValueError("'context_window' must be a positive integer.")
+        return value
+
+    def effective_context_window(self, provider_name: str) -> int | None:
+        """Return provider-specific or top-level context window override, if configured."""
+        override = self.providers.get(provider_name)
+        if override is not None and override.context_window is not None:
+            return override.context_window
+        return self.context_window
 
 
 def _merge_config_dict(base: AppConfig, raw: dict[str, Any]) -> AppConfig:
@@ -93,8 +127,24 @@ def _merge_config_dict(base: AppConfig, raw: dict[str, Any]) -> AppConfig:
             raise ValueError("'default_model' must be a non-empty string.")
         default_model = val.strip()
 
+    reasoning_effort = base.reasoning_effort
+    if "reasoning_effort" in raw:
+        val = raw["reasoning_effort"]
+        if val is not None and not isinstance(val, str):
+            raise TypeError("'reasoning_effort' must be a string.")
+        reasoning_effort = val.strip() if isinstance(val, str) and val.strip() else None
+
+    context_window = base.context_window
+    if "context_window" in raw:
+        val = raw["context_window"]
+        if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
+            raise TypeError("'context_window' must be an integer.")
+        context_window = val
+
     return AppConfig(
         default_model=default_model,
+        reasoning_effort=reasoning_effort,
+        context_window=context_window,
         providers=providers,
         aliases=aliases,
     )
@@ -152,6 +202,10 @@ def load_config(
     env_model = os.environ.get(MODEL_ENV_VAR, "").strip()
     if env_model:
         config = config.model_copy(update={"default_model": env_model})
+
+    env_effort = os.environ.get(REASONING_EFFORT_ENV_VAR, "").strip()
+    if env_effort:
+        config = config.model_copy(update={"reasoning_effort": env_effort})
 
     return config
 
