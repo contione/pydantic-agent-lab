@@ -35,7 +35,7 @@ class TelemetryHandle:
 
 def configure_telemetry(
     *,
-    service_name: str = "mini-pup",
+    service_name: str = "contione",
     console_export: bool = False,
     in_memory: bool = True,
 ) -> TelemetryHandle:

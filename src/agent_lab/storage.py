@@ -15,8 +15,9 @@ from pathlib import Path
 from pydantic_ai import ModelMessage, ModelMessagesTypeAdapter
 from pydantic_ai.usage import RunUsage
 
-DEFAULT_DB_PATH = Path.home() / ".mini_pup" / "config.db"
-DB_ENV_VAR = "MINI_PUP_DB"
+DEFAULT_DB_PATH = Path.home() / ".contione" / "config.db"
+DB_ENV_VAR = "CONTIONE_DB"
+LEGACY_DB_ENV_VAR = "MINI_PUP_DB"
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -39,8 +40,11 @@ CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON sessions (updated_at DESC)
 
 
 def default_db_path() -> Path:
-    """Resolve the active SQLite database path (`MINI_PUP_DB` env or `~/.mini_pup/config.db`)."""
-    env_val = os.environ.get(DB_ENV_VAR, "").strip()
+    """Resolve the active SQLite database path (`CONTIONE_DB` env or `~/.contione/config.db`)."""
+    env_val = (
+        os.environ.get(DB_ENV_VAR, "").strip()
+        or os.environ.get(LEGACY_DB_ENV_VAR, "").strip()
+    )
     if env_val:
         return Path(env_val).expanduser().resolve()
     return DEFAULT_DB_PATH

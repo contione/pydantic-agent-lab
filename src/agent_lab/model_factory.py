@@ -10,6 +10,7 @@ from pydantic_ai.exceptions import UserError
 from pydantic_ai.models import Model, infer_model
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
+from pydantic_ai.profiles.openai import openai_model_profile
 from pydantic_ai.providers import Provider, infer_provider_class
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
@@ -38,6 +39,21 @@ class ResolvedModel:
     spec: ModelSpec
     model: Model
     model_settings: ModelSettings | None = None
+
+
+def _build_reasoning_profile(model_id: str, reasoning_effort: str | None) -> dict[str, Any] | None:
+    """Ensure unknown/new reasoning models (e.g. `gpt-6.3-*`) keep encrypted reasoning enabled."""
+    if not reasoning_effort or not reasoning_effort.strip():
+        return None
+    base = openai_model_profile(model_id)
+    if base.get("openai_supports_encrypted_reasoning_content", False):
+        return None
+    return {
+        **base,
+        "supports_thinking": True,
+        "openai_supports_reasoning": True,
+        "openai_supports_encrypted_reasoning_content": True,
+    }
 
 
 def _build_model_settings(
@@ -169,8 +185,8 @@ class ModelFactory:
         model_settings = _build_model_settings(spec.provider, effective_mode, effective_effort)
         native = is_builtin_provider(spec.provider)
 
-        # Case 1a: Explicit OpenAI Responses API gateway (`mode = "openai-responses"`)
-        if effective_mode == "openai-responses":
+        # Case 1a: OpenAI Responses API (`mode = "openai-responses"` or `openai-responses:` prefix)
+        if effective_mode == "openai-responses" or spec.provider == "openai-responses":
             secret_resp: SecretStr | None = (
                 resolve_secret(effective_api_key_env, provider_name=spec.provider)
                 if effective_api_key_env
@@ -185,6 +201,7 @@ class ModelFactory:
                 model=OpenAIResponsesModel(
                     spec.model_id,
                     provider=resp_provider,
+                    profile=_build_reasoning_profile(spec.model_id, effective_effort),
                     settings=model_settings,
                 ),
                 model_settings=model_settings,
@@ -195,7 +212,7 @@ class ModelFactory:
             if not effective_base_url:
                 raise ValueError(
                     f"Unknown built-in provider '{spec.provider}'. To use it as a custom "
-                    "OpenAI-compatible gateway, configure `base_url` in `mini-pup.toml` "
+                    "OpenAI-compatible gateway, configure `base_url` in `contione.toml` "
                     "or pass `--base-url`."
                 )
             secret: SecretStr | None = (

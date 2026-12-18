@@ -50,7 +50,7 @@ from agent_lab.worktree import (
 
 app = typer.Typer(
     name="contione",
-    help="contione (mini-pup): a strongly-typed Coding Agent built on pydantic-ai & Pax.",
+    help="contione: a strongly-typed Coding Agent built on pydantic-ai & Pax.",
     invoke_without_command=True,
 )
 console = Console()
@@ -397,7 +397,7 @@ def models(
         typer.Option(
             "--config",
             "-c",
-            help="Optional path to a TOML config file (defaults to ~/.mini_pup/config.toml & ./mini-pup.toml).",
+            help="Optional path to a TOML config file (defaults to ~/.contione/config.toml & ./contione.toml).",
         ),
     ] = None,
 ) -> None:
@@ -448,7 +448,7 @@ def models(
         console.print()
         console.print(table)
     else:
-        console.print("\n[dim]No custom providers configured (add them in mini-pup.toml).[/dim]")
+        console.print("\n[dim]No custom providers configured (add them in contione.toml).[/dim]")
 
     if cfg.aliases:
         alias_table = Table(title="Model Aliases", header_style="bold magenta")
@@ -732,7 +732,7 @@ def sessions(
     ] = 20,
     db: Annotated[
         Path | None,
-        typer.Option("--db", help="Optional SQLite database path (defaults to ~/.mini_pup/config.db)."),
+        typer.Option("--db", help="Optional SQLite database path (defaults to ~/.contione/config.db)."),
     ] = None,
 ) -> None:
     """List recent saved chat sessions from SQLite."""
@@ -776,7 +776,7 @@ def chat(
     ] = None,
     db: Annotated[
         Path | None,
-        typer.Option("--db", help="Optional SQLite database path (defaults to ~/.mini_pup/config.db)."),
+        typer.Option("--db", help="Optional SQLite database path (defaults to ~/.contione/config.db)."),
     ] = None,
     ui: Annotated[
         str,

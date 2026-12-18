@@ -10,7 +10,7 @@ from pathlib import Path
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.skills import discover_skills, format_skills_index
 
-GLOBAL_RULES_PATH = Path.home() / ".mini_pup" / "AGENTS.md"
+GLOBAL_RULES_PATH = Path.home() / ".contione" / "AGENTS.md"
 RULE_FILENAMES: tuple[str, ...] = ("AGENTS.md",)
 MAX_RULE_CHARS_PER_FILE = 12_000
 

@@ -138,7 +138,7 @@ def render_mcp_table(loaded: LoadedMCPConfig, console: Console) -> None:
     """Render configured MCP servers as a Rich Table."""
     if not loaded.servers:
         console.print(
-            "[dim]No MCP servers configured (add `mcp_servers.json` in workspace or `~/.mini_pup/`).[/dim]"
+            "[dim]No MCP servers configured (add `mcp_servers.json` in workspace or `~/.contione/`).[/dim]"
         )
         return
     table = Table(
@@ -167,7 +167,7 @@ def render_mcp_table(loaded: LoadedMCPConfig, console: Console) -> None:
 def render_plugins_table(plugins: dict[str, LoadedPlugin], console: Console) -> None:
     """Render discovered plugins as a Rich Table."""
     if not plugins:
-        console.print("[dim]No plugins discovered (add *.py files to ~/.mini_pup/plugins/).[/dim]")
+        console.print("[dim]No plugins discovered (add *.py files to ~/.contione/plugins/).[/dim]")
         return
     table = Table(title="Discovered Plugins", header_style="bold cyan")
     table.add_column("Plugin", style="bold")

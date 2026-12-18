@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai.mcp import MCPToolset, StdioTransport, StreamableHttpTransport
 from pydantic_ai.toolsets import AbstractToolset
 
-USER_MCP_CONFIG_PATH = Path.home() / ".mini_pup" / "mcp_servers.json"
+USER_MCP_CONFIG_PATH = Path.home() / ".contione" / "mcp_servers.json"
 PROJECT_MCP_FILENAME = "mcp_servers.json"
 
 
