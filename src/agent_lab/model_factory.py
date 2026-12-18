@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel, SecretStr
 from pydantic_ai.exceptions import UserError
 from pydantic_ai.models import Model, infer_model
 from pydantic_ai.models.fallback import FallbackModel
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
 from pydantic_ai.providers import Provider, infer_provider_class
+from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
+from pydantic_ai.settings import ModelSettings
 
 from agent_lab.config import AppConfig, ProviderOverride, resolve_secret
 
@@ -35,6 +37,21 @@ class ResolvedModel:
 
     spec: ModelSpec
     model: Model
+    model_settings: ModelSettings | None = None
+
+
+def _build_model_settings(
+    provider_name: str,
+    mode: str,
+    reasoning_effort: str | None,
+) -> ModelSettings | None:
+    """Build native pydantic-ai `ModelSettings` for reasoning effort / thinking."""
+    if not reasoning_effort or not reasoning_effort.strip():
+        return None
+    effort = reasoning_effort.strip().lower()
+    if mode in ("openai-responses", "openai-compatible") or provider_name.startswith("openai"):
+        return cast(ModelSettings, {"openai_reasoning_effort": effort})
+    return cast(ModelSettings, {"thinking": effort})
 
 
 def is_builtin_provider(provider_name: str) -> bool:
@@ -102,6 +119,7 @@ class ModelFactory:
         *,
         base_url: str | None = None,
         api_key_env: str | None = None,
+        reasoning_effort: str | None = None,
         _seen: frozenset[str] = frozenset(),
     ) -> ResolvedModel:
         """Build a configured pydantic-ai `Model` (or `FallbackModel` for `chain:` specs)."""
@@ -117,7 +135,10 @@ class ModelFactory:
                     f"Invalid fallback chain '{spec.canonical}': provide at least 2 comma-separated models."
                 )
             next_seen = _seen | {spec.canonical}
-            resolved_members = [self.create(member, _seen=next_seen) for member in raw_members]
+            resolved_members = [
+                self.create(member, reasoning_effort=reasoning_effort, _seen=next_seen)
+                for member in raw_members
+            ]
             fallback_model = FallbackModel(
                 resolved_members[0].model,
                 *(member.model for member in resolved_members[1:]),
@@ -126,6 +147,7 @@ class ModelFactory:
             return ResolvedModel(
                 spec=ModelSpec(provider="chain", model_id=canonical_members, alias=spec.alias),
                 model=fallback_model,
+                model_settings=resolved_members[0].model_settings,
             )
 
         override: ProviderOverride | None = self.config.providers.get(spec.provider)
@@ -138,11 +160,38 @@ class ModelFactory:
             if api_key_env is not None
             else (override.api_key_env if override else None)
         )
-        force_openai_compat = override is not None and override.mode == "openai-compatible"
+        effective_mode = override.mode if override is not None else "auto"
+        effective_effort = (
+            reasoning_effort
+            if reasoning_effort is not None
+            else (override.reasoning_effort if override and override.reasoning_effort else self.config.reasoning_effort)
+        )
+        model_settings = _build_model_settings(spec.provider, effective_mode, effective_effort)
         native = is_builtin_provider(spec.provider)
 
-        # Case 1: Custom gateway (not a pydantic-ai built-in, or forced openai-compatible)
-        if not native or force_openai_compat:
+        # Case 1a: Explicit OpenAI Responses API gateway (`mode = "openai-responses"`)
+        if effective_mode == "openai-responses":
+            secret_resp: SecretStr | None = (
+                resolve_secret(effective_api_key_env, provider_name=spec.provider)
+                if effective_api_key_env
+                else None
+            )
+            resp_provider = OpenAIProvider(
+                base_url=effective_base_url,
+                api_key=secret_resp.get_secret_value() if secret_resp is not None else None,
+            )
+            return ResolvedModel(
+                spec=spec,
+                model=OpenAIResponsesModel(
+                    spec.model_id,
+                    provider=resp_provider,
+                    settings=model_settings,
+                ),
+                model_settings=model_settings,
+            )
+
+        # Case 1b: Custom gateway (not a pydantic-ai built-in, or forced openai-compatible)
+        if not native or effective_mode == "openai-compatible":
             if not effective_base_url:
                 raise ValueError(
                     f"Unknown built-in provider '{spec.provider}'. To use it as a custom "
@@ -161,7 +210,12 @@ class ModelFactory:
             )
             return ResolvedModel(
                 spec=spec,
-                model=OpenAIChatModel(spec.model_id, provider=compat_provider),
+                model=OpenAIChatModel(
+                    spec.model_id,
+                    provider=compat_provider,
+                    settings=model_settings,
+                ),
+                model_settings=model_settings,
             )
 
         # Case 2: Native pydantic-ai provider without custom overrides -> pure infer_model()
@@ -170,7 +224,7 @@ class ModelFactory:
                 model = infer_model(spec.canonical)
             except UserError as exc:
                 raise ValueError(str(exc)) from None
-            return ResolvedModel(spec=spec, model=model)
+            return ResolvedModel(spec=spec, model=model, model_settings=model_settings)
 
         # Case 3: Native pydantic-ai provider with custom base_url and/or api_key_env override
         provider_cls = infer_provider_class(spec.provider)
@@ -191,4 +245,4 @@ class ModelFactory:
         except (TypeError, UserError) as exc:
             raise ValueError(str(exc)) from None
 
-        return ResolvedModel(spec=spec, model=model)
+        return ResolvedModel(spec=spec, model=model, model_settings=model_settings)
