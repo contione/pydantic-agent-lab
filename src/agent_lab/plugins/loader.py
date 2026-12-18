@@ -17,8 +17,8 @@ from agent_lab.deps import WorkspaceDeps
 
 logger = logging.getLogger(__name__)
 
-USER_PLUGINS_DIR = Path.home() / ".mini_pup" / "plugins"
-PLUGIN_STATE_PATH = Path.home() / ".mini_pup" / "plugins_state.json"
+USER_PLUGINS_DIR = Path.home() / ".contione" / "plugins"
+PLUGIN_STATE_PATH = Path.home() / ".contione" / "plugins_state.json"
 _PACKAGED_PLUGINS_DIR = Path(__file__).resolve().parents[1] / "_builtin" / "plugins"
 BUILTIN_PLUGINS_DIR = (
     _PACKAGED_PLUGINS_DIR
@@ -112,6 +112,7 @@ class PluginManager:
             ("user", self.user_plugins_dir),
         ]
         if self.trust_workspace_plugins:
+            roots.append(("workspace", self.workspace_root / ".contione" / "plugins"))
             roots.append(("workspace", self.workspace_root / ".mini_pup" / "plugins"))
         found: dict[str, LoadedPlugin] = {}
 

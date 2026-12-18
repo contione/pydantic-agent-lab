@@ -10,10 +10,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 DEFAULT_MODEL = "deepseek:deepseek-v4-flash"
-USER_CONFIG_PATH = Path.home() / ".mini_pup" / "config.toml"
-PROJECT_CONFIG_FILENAME = "mini-pup.toml"
-CONFIG_ENV_VAR = "MINI_PUP_CONFIG"
-MODEL_ENV_VAR = "MINI_PUP_MODEL"
+USER_CONFIG_PATH = Path.home() / ".contione" / "config.toml"
+LEGACY_USER_CONFIG_PATH = Path.home() / ".mini_pup" / "config.toml"
+PROJECT_CONFIG_FILENAME = "contione.toml"
+LEGACY_PROJECT_CONFIG_FILENAME = "mini-pup.toml"
+CONFIG_ENV_VAR = "CONTIONE_CONFIG"
+LEGACY_CONFIG_ENV_VAR = "MINI_PUP_CONFIG"
+MODEL_ENV_VAR = "CONTIONE_MODEL"
+LEGACY_MODEL_ENV_VAR = "MINI_PUP_MODEL"
 REASONING_EFFORT_ENV_VAR = "CONTIONE_REASONING_EFFORT"
 
 ProviderMode = Literal["auto", "openai-compatible", "openai-responses"]
@@ -28,7 +32,7 @@ class MissingSecretError(ValueError):
         target = f" for provider '{provider_name}'" if provider_name else ""
         super().__init__(
             f"Missing API key{target}: environment variable '{env_var}' is not set. "
-            f"Set it in your shell or a local .env file before running `mini-pup`."
+            "Set it in your shell or a local .env file before running `contione`."
         )
 
 
@@ -166,23 +170,28 @@ def load_config(
 
     Precedence (lowest -> highest):
     1. `AppConfig()` defaults
-    2. User global config (`~/.mini_pup/config.toml`)
-    3. Project config (`./mini-pup.toml`) or `MINI_PUP_CONFIG` env var
+    2. User global config (`~/.contione/config.toml`, fallback `~/.mini_pup/config.toml`)
+    3. Project config (`./contione.toml`, fallback `./mini-pup.toml`) or `CONTIONE_CONFIG` env var
     4. Explicit `config_path` argument (if provided)
-    5. `MINI_PUP_MODEL` environment variable (overrides `default_model`)
+    5. `CONTIONE_MODEL` / `CONTIONE_REASONING_EFFORT` env vars
     """
     config = AppConfig()
 
     candidate_paths: list[Path] = []
     if user_config_path.is_file():
         candidate_paths.append(user_config_path)
+    elif user_config_path == USER_CONFIG_PATH and LEGACY_USER_CONFIG_PATH.is_file():
+        candidate_paths.append(LEGACY_USER_CONFIG_PATH)
 
     if config_path is not None:
         if not config_path.is_file():
             raise FileNotFoundError(f"Config file not found: {config_path}")
         candidate_paths.append(config_path)
     else:
-        env_path = os.environ.get(CONFIG_ENV_VAR, "").strip()
+        env_path = (
+            os.environ.get(CONFIG_ENV_VAR, "").strip()
+            or os.environ.get(LEGACY_CONFIG_ENV_VAR, "").strip()
+        )
         if env_path:
             p = Path(env_path).expanduser()
             if not p.is_file():
@@ -191,15 +200,22 @@ def load_config(
                 )
             candidate_paths.append(p)
         else:
-            project_file = (cwd or Path.cwd()) / PROJECT_CONFIG_FILENAME
+            base_dir = cwd or Path.cwd()
+            project_file = base_dir / PROJECT_CONFIG_FILENAME
+            legacy_project_file = base_dir / LEGACY_PROJECT_CONFIG_FILENAME
             if project_file.is_file():
                 candidate_paths.append(project_file)
+            elif legacy_project_file.is_file():
+                candidate_paths.append(legacy_project_file)
 
     for path in candidate_paths:
         raw = load_toml_file(path)
         config = _merge_config_dict(config, raw)
 
-    env_model = os.environ.get(MODEL_ENV_VAR, "").strip()
+    env_model = (
+        os.environ.get(MODEL_ENV_VAR, "").strip()
+        or os.environ.get(LEGACY_MODEL_ENV_VAR, "").strip()
+    )
     if env_model:
         config = config.model_copy(update={"default_model": env_model})
 

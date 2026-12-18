@@ -11,7 +11,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent_lab.deps import WorkspaceDeps
 
-USER_SKILLS_DIR = Path.home() / ".mini_pup" / "skills"
+USER_SKILLS_DIR = Path.home() / ".contione" / "skills"
 _PACKAGED_SKILLS_DIR = Path(__file__).resolve().parent / "_builtin" / "skills"
 BUILTIN_SKILLS_DIR = (
     _PACKAGED_SKILLS_DIR
@@ -82,6 +82,7 @@ def discover_skills(
         ("builtin", builtin_skills_dir),
         ("user", user_skills_dir),
         ("workspace", workspace_root / "skills"),
+        ("workspace", workspace_root / ".contione" / "skills"),
         ("workspace", workspace_root / ".mini_pup" / "skills"),
     ]
     found: dict[str, SkillMeta] = {}
