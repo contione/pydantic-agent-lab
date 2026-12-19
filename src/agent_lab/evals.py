@@ -13,11 +13,31 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 from pydantic_ai.models import Model
+from pydantic_ai.usage import RunUsage
 
 from agent_lab.agent import ask_stream
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.model_factory import ModelFactory
-from agent_lab.repl import estimate_turn_cost_usd
+
+
+def estimate_turn_cost_usd(
+    usage: RunUsage,
+    *,
+    provider: str,
+    model_id: str,
+) -> Decimal | None:
+    """Estimate USD cost for a turn via `genai_prices` (returns None if unknown)."""
+    import genai_prices
+
+    try:
+        price = genai_prices.calc_price(
+            usage,
+            model_ref=model_id,
+            provider_id=provider,
+        )
+    except (LookupError, ValueError, TypeError):
+        return None
+    return price.total_price
 
 
 class EvalTask(BaseModel):

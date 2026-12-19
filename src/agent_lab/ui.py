@@ -12,7 +12,6 @@ from rich.table import Table
 
 from agent_lab.mcp_client import LoadedMCPConfig
 from agent_lab.plugins import LoadedPlugin
-from agent_lab.storage import SessionSummary
 
 
 class MarkdownBlockSplitter:
@@ -100,38 +99,6 @@ def render_diff_panel(diff_text: str, *, title: str = "diff") -> Panel:
         border_style="magenta",
         expand=False,
     )
-
-
-def render_sessions_table(
-    sessions: list[SessionSummary],
-    console: Console,
-    *,
-    active_session_id: str | None = None,
-) -> None:
-    """Render persisted sessions as a Rich Table."""
-    if not sessions:
-        console.print("[dim]No saved sessions found yet.[/dim]")
-        return
-
-    table = Table(title="Saved Sessions (config.db)", header_style="bold cyan")
-    table.add_column("ID", style="bold")
-    table.add_column("Title")
-    table.add_column("Model")
-    table.add_column("Turns", justify="right")
-    table.add_column("Tokens", justify="right")
-    table.add_column("Updated (UTC)")
-
-    for item in sessions:
-        marker = " *" if active_session_id and item.id == active_session_id else ""
-        table.add_row(
-            f"{item.id}{marker}",
-            item.title,
-            item.model_spec,
-            str(item.turn_count),
-            str(item.total_tokens),
-            item.updated_at,
-        )
-    console.print(table)
 
 
 def render_mcp_table(loaded: LoadedMCPConfig, console: Console) -> None:

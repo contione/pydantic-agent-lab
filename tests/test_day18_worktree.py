@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from agent_lab.deps import WorkspaceDeps
-from agent_lab.tools.edit import edit_file
 from agent_lab.worktree import (
     create_worktree,
     isolated_worktree,
@@ -37,9 +34,7 @@ def test_worktree_isolates_edits_and_cleans_up_cleanly(tmp_path: Path) -> None:
     assert wt.branch_name == "mini-pup/day18test"
 
     # Edit inside worktree
-    ctx = SimpleNamespace(deps=WorkspaceDeps(workspace_root=wt.worktree_path, permission_mode="full"))
-    out = edit_file(ctx, "app.py", "VALUE = 1\n", "VALUE = 99\n")  # type: ignore[arg-type]
-    assert "Edited app.py" in out
+    (wt.worktree_path / "app.py").write_text("VALUE = 99\n", encoding="utf-8")
     assert (wt.worktree_path / "app.py").read_text(encoding="utf-8") == "VALUE = 99\n"
 
     # Main repo remains completely untouched

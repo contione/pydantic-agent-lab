@@ -3,20 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, SecretStr
-from pydantic_ai.exceptions import UserError
-from pydantic_ai.models import Model, infer_model
-from pydantic_ai.models.fallback import FallbackModel
-from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
-from pydantic_ai.profiles.openai import openai_model_profile
-from pydantic_ai.providers import Provider, infer_provider_class
-from pydantic_ai.providers.openai import OpenAIProvider
-from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
-from pydantic_ai.settings import ModelSettings
 
 from agent_lab.config import AppConfig, ProviderOverride, resolve_secret
+
+if TYPE_CHECKING:
+    from pydantic_ai.models import Model
+    from pydantic_ai.providers import Provider
+    from pydantic_ai.settings import ModelSettings
 
 
 class ModelSpec(BaseModel):
@@ -45,6 +41,8 @@ def _build_reasoning_profile(model_id: str, reasoning_effort: str | None) -> dic
     """Ensure unknown/new reasoning models (e.g. `gpt-6.3-*`) keep encrypted reasoning enabled."""
     if not reasoning_effort or not reasoning_effort.strip():
         return None
+    from pydantic_ai.profiles.openai import openai_model_profile
+
     base = openai_model_profile(model_id)
     if base.get("openai_supports_encrypted_reasoning_content", False):
         return None
@@ -66,12 +64,14 @@ def _build_model_settings(
         return None
     effort = reasoning_effort.strip().lower()
     if mode in ("openai-responses", "openai-compatible") or provider_name.startswith("openai"):
-        return cast(ModelSettings, {"openai_reasoning_effort": effort})
-    return cast(ModelSettings, {"thinking": effort})
+        return cast("ModelSettings", {"openai_reasoning_effort": effort})
+    return cast("ModelSettings", {"thinking": effort})
 
 
 def is_builtin_provider(provider_name: str) -> bool:
     """Return True if `pydantic-ai` natively knows this provider name."""
+    from pydantic_ai.providers import infer_provider_class
+
     try:
         infer_provider_class(provider_name)
     except ValueError:
@@ -155,6 +155,8 @@ class ModelFactory:
                 self.create(member, reasoning_effort=reasoning_effort, _seen=next_seen)
                 for member in raw_members
             ]
+            from pydantic_ai.models.fallback import FallbackModel
+
             fallback_model = FallbackModel(
                 resolved_members[0].model,
                 *(member.model for member in resolved_members[1:]),
@@ -187,6 +189,9 @@ class ModelFactory:
 
         # Case 1a: OpenAI Responses API (`mode = "openai-responses"` or `openai-responses:` prefix)
         if effective_mode == "openai-responses" or spec.provider == "openai-responses":
+            from pydantic_ai.models.openai import OpenAIResponsesModel
+            from pydantic_ai.providers.openai import OpenAIProvider
+
             secret_resp: SecretStr | None = (
                 resolve_secret(effective_api_key_env, provider_name=spec.provider)
                 if effective_api_key_env
@@ -220,6 +225,9 @@ class ModelFactory:
                 if effective_api_key_env
                 else None
             )
+            from pydantic_ai.models.openai import OpenAIChatModel
+            from pydantic_ai.providers.openai_compatible import OpenAICompatibleProvider
+
             compat_provider = OpenAICompatibleProvider(
                 spec.provider,
                 base_url=effective_base_url,
@@ -236,6 +244,10 @@ class ModelFactory:
             )
 
         # Case 2: Native pydantic-ai provider without custom overrides -> pure infer_model()
+        from pydantic_ai.exceptions import UserError
+        from pydantic_ai.models import infer_model
+        from pydantic_ai.providers import infer_provider_class
+
         if effective_base_url is None and effective_api_key_env is None:
             try:
                 model = infer_model(spec.canonical)

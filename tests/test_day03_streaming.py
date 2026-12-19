@@ -93,7 +93,9 @@ def test_markdown_block_splitter_emits_each_block_exactly_once() -> None:
         "```\n\n"
         "时间复杂度为 O(n^2)。"
     )
-    splitter = cli._MarkdownBlockSplitter()
+    from agent_lab.ui import MarkdownBlockSplitter
+
+    splitter = MarkdownBlockSplitter()
     emitted: list[str] = []
     # Feed small chunks to simulate streaming tokens
     for i in range(0, len(sample), 7):

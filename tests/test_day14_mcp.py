@@ -17,7 +17,7 @@ from agent_lab import cli
 from agent_lab.agent import create_agent
 from agent_lab.deps import WorkspaceDeps
 from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
-from agent_lab.repl import render_mcp_table
+from agent_lab.ui import render_mcp_table
 
 runner = CliRunner()
 
@@ -104,7 +104,11 @@ async def test_agent_executes_tool_over_real_stdio_mcp_server(tmp_path: Path) ->
         return ModelResponse(parts=[TextPart(content=f"MCP returned: {tool_out}")])
 
     deps = WorkspaceDeps(workspace_root=tmp_path, permission_mode="read-only")
-    agent = create_agent(FunctionModel(_calling_mcp), extra_toolsets=[mcp_toolset])
+    agent = create_agent(
+        FunctionModel(_calling_mcp),
+        capabilities=[],
+        extra_toolsets=[mcp_toolset],
+    )
     async with agent:
         result = await agent.run("Multiply 6 and 7", deps=deps)
 

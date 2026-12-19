@@ -1,56 +1,34 @@
-"""CLI entrypoint for mini-pup (evolves day by day over 21 days)."""
+"""Lazy-loading CLI entrypoint for Contione (`pydantic-ai` + `pydantic-ai-harness` + Pax)."""
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
-import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
-from dotenv import load_dotenv
-from pydantic_ai import ModelMessage
 from rich.console import Console
 from rich.markup import escape as escape_markup
 from rich.panel import Panel
 from rich.table import Table
 
 from agent_lab import __version__
-from agent_lab.agent import StreamTurnResult, ask_once, ask_stream
-from agent_lab.config import has_secret, load_config
-from agent_lab.deps import PermissionMode, WorkspaceDeps
-from agent_lab.evals import builtin_eval_tasks, run_eval_suite
-from agent_lab.intent import classify_intent
-from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
-from agent_lab.model_factory import ModelFactory, ResolvedModel, is_builtin_provider
-from agent_lab.pax_entry import build_pax_agent, launch_pax_tui
-from agent_lab.plugins import PluginManager
-from agent_lab.repl import ChatSession, run_chat_repl
-from agent_lab.storage import SessionStore
-from agent_lab.telemetry import TelemetryHandle, configure_telemetry, format_trace_tree
-from agent_lab.ui import (
-    MarkdownBlockSplitter,
-    format_usage_footer,
-    render_diff_panel,
-    render_markdown,
-    render_mcp_table,
-    render_plugins_table,
-    render_sessions_table,
-)
-from agent_lab.web import create_web_app
-from agent_lab.worktree import (
-    WorktreeSession,
-    create_worktree,
-    remove_worktree,
-    worktree_status_summary,
-)
+
+if TYPE_CHECKING:
+    from pydantic_ai import ModelMessage
+
+    from agent_lab.agent import StreamTurnResult
+    from agent_lab.deps import PermissionMode, WorkspaceDeps
+    from agent_lab.model_factory import ResolvedModel
+    from agent_lab.telemetry import TelemetryHandle
+    from agent_lab.worktree import WorktreeSession
 
 app = typer.Typer(
     name="contione",
-    help="contione: a strongly-typed Coding Agent built on pydantic-ai & Pax.",
+    help="contione: a strongly-typed Coding Agent built on pydantic-ai, Harness & Pax.",
     invoke_without_command=True,
 )
 console = Console()
@@ -58,7 +36,7 @@ console = Console()
 
 @app.callback()
 def _default_to_chat(ctx: typer.Context) -> None:
-    """Launch interactive chat TUI when invoked without a subcommand."""
+    """Launch interactive Pax TUI when invoked without a subcommand."""
     if ctx.invoked_subcommand is None:
         chat()
 
@@ -72,6 +50,9 @@ def resolve_model(
     config_path: Path | None = None,
 ) -> ResolvedModel:
     """Load config and resolve a model spec via ModelFactory."""
+    from agent_lab.config import load_config
+    from agent_lab.model_factory import ModelFactory
+
     cfg = load_config(config_path=config_path)
     factory = ModelFactory(cfg)
     return factory.create(
@@ -80,9 +61,6 @@ def resolve_model(
         api_key_env=api_key_env,
         reasoning_effort=reasoning_effort,
     )
-
-
-_MarkdownBlockSplitter = MarkdownBlockSplitter
 
 
 def _parse_permission_mode(permission: str) -> PermissionMode:
@@ -116,10 +94,15 @@ async def _run_streaming_ask(
     deps: WorkspaceDeps | None = None,
     message_history: Sequence[ModelMessage] | None = None,
 ) -> StreamTurnResult:
-    """Stream Markdown block-by-block with a single-line status indicator (zero redraw duplication)."""
+    """Stream Markdown block-by-block with a single-line status indicator."""
+    from agent_lab.agent import ask_stream
+    from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
+    from agent_lab.plugins import PluginManager
+    from agent_lab.ui import MarkdownBlockSplitter, render_diff_panel, render_markdown
+
     status = console.status(f"[cyan]Thinking with {resolved.spec.canonical}...[/cyan]")
     status.start()
-    splitter = _MarkdownBlockSplitter()
+    splitter = MarkdownBlockSplitter()
     emitted_any = False
 
     active_deps = deps
@@ -227,11 +210,11 @@ async def _run_streaming_ask(
 
 @app.command()
 def status() -> None:
-    """Show current build status and next learning milestone."""
+    """Show current Contione version and runtime status."""
     console.print(
         Panel.fit(
             f"[bold cyan]Contione[/bold cyan] v{__version__}\n"
-            "Status: [bold green]Ready (Pydantic AI + Pax Streaming TUI)[/bold green]\n"
+            "Status: [bold green]Ready (Pydantic AI + Harness + Pax TUI)[/bold green]\n"
             "Docs  : https://contione.github.io/pydantic-agent-lab/",
             title="Contione",
             border_style="cyan",
@@ -260,8 +243,11 @@ def web(
         typer.Option("--config", "-c", help="Optional path to a TOML config file."),
     ] = None,
 ) -> None:
-    """Launch the minimal local Starlette/SSE Web UI for mini-pup."""
+    """Launch the minimal local Starlette/SSE Web UI for Contione."""
     import uvicorn
+    from dotenv import load_dotenv
+
+    from agent_lab.web import create_web_app
 
     load_dotenv()
     perm_mode = _parse_permission_mode(permission)
@@ -300,6 +286,10 @@ def run_eval(
     ] = None,
 ) -> None:
     """Run the 5-task automated coding eval suite and report Pass@1, latency, and cost."""
+    from dotenv import load_dotenv
+
+    from agent_lab.evals import builtin_eval_tasks, run_eval_suite
+
     load_dotenv()
     try:
         resolved = resolve_model(model_spec=model, config_path=config)
@@ -367,7 +357,10 @@ def plugins(
         typer.Option("--disable", help="Disable a plugin by name."),
     ] = None,
 ) -> None:
-    """List or toggle dynamically discovered mini-pup plugins."""
+    """List or toggle dynamically discovered Contione plugins."""
+    from agent_lab.plugins import PluginManager
+    from agent_lab.ui import render_plugins_table
+
     manager = PluginManager(workspace or Path.cwd())
     if enable:
         manager.set_enabled(enable, enabled=True)
@@ -386,6 +379,9 @@ def mcp(
     ] = None,
 ) -> None:
     """List MCP servers discovered from `mcp_servers.json`."""
+    from agent_lab.mcp_client import load_mcp_config
+    from agent_lab.ui import render_mcp_table
+
     loaded = load_mcp_config(workspace or Path.cwd())
     render_mcp_table(loaded, console)
 
@@ -402,6 +398,11 @@ def models(
     ] = None,
 ) -> None:
     """Show active default model, custom provider overrides, and configured aliases."""
+    from dotenv import load_dotenv
+
+    from agent_lab.config import has_secret, load_config
+    from agent_lab.model_factory import is_builtin_provider
+
     load_dotenv()
     try:
         cfg = load_config(config_path=config)
@@ -517,6 +518,15 @@ def ask(
     ] = False,
 ) -> None:
     """Send a single prompt and render the response with token usage and latency."""
+    from dotenv import load_dotenv
+
+    from agent_lab.agent import ask_once
+    from agent_lab.config import load_config
+    from agent_lab.deps import WorkspaceDeps
+    from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
+    from agent_lab.plugins import PluginManager
+    from agent_lab.ui import format_usage_footer, render_markdown
+
     load_dotenv()
     perm_mode = _parse_permission_mode(permission)
 
@@ -536,6 +546,8 @@ def ask(
     wt_session: WorktreeSession | None = None
     active_root = workspace or Path.cwd()
     if worktree:
+        from agent_lab.worktree import create_worktree
+
         try:
             wt_session = create_worktree(active_root)
         except (ValueError, RuntimeError) as exc:
@@ -554,7 +566,11 @@ def ask(
         approval_handler=_cli_approval_handler,
     )
 
-    telemetry: TelemetryHandle | None = configure_telemetry() if trace_enabled else None
+    telemetry: TelemetryHandle | None = None
+    if trace_enabled:
+        from agent_lab.telemetry import configure_telemetry
+
+        telemetry = configure_telemetry()
 
     try:
         if stream:
@@ -614,11 +630,15 @@ def ask(
         raise typer.Exit(code=130) from None
     finally:
         if telemetry is not None:
+            from agent_lab.telemetry import format_trace_tree
+
             tree = format_trace_tree(telemetry.get_spans())
             telemetry.shutdown()
             console.print()
             console.print(Panel(tree, title="OpenTelemetry Trace Tree", border_style="magenta"))
         if wt_session is not None:
+            from agent_lab.worktree import remove_worktree, worktree_status_summary
+
             try:
                 summary = worktree_status_summary(wt_session)
                 console.print(
@@ -668,6 +688,13 @@ def classify(
     ] = False,
 ) -> None:
     """Classify a coding request into a strongly-typed CodeIntent using WorkspaceDeps."""
+    from dotenv import load_dotenv
+
+    from agent_lab.config import load_config
+    from agent_lab.deps import WorkspaceDeps
+    from agent_lab.intent import classify_intent
+    from agent_lab.ui import format_usage_footer
+
     load_dotenv()
     perm_mode = _parse_permission_mode(permission)
 
@@ -725,22 +752,6 @@ def classify(
 
 
 @app.command()
-def sessions(
-    limit: Annotated[
-        int,
-        typer.Option("--limit", "-n", help="Maximum number of recent sessions to display."),
-    ] = 20,
-    db: Annotated[
-        Path | None,
-        typer.Option("--db", help="Optional SQLite database path (defaults to ~/.contione/config.db)."),
-    ] = None,
-) -> None:
-    """List recent saved chat sessions from SQLite."""
-    store = SessionStore(db_path=db)
-    render_sessions_table(store.list_sessions(limit=limit), console)
-
-
-@app.command()
 def chat(
     model: Annotated[
         str | None,
@@ -772,111 +783,39 @@ def chat(
     ] = None,
     resume: Annotated[
         str | None,
-        typer.Option("--resume", "-r", help="Resume a saved session by full ID or prefix."),
+        typer.Option("--resume", "-r", help="Resume a saved Pax session by ID."),
     ] = None,
-    db: Annotated[
-        Path | None,
-        typer.Option("--db", help="Optional SQLite database path (defaults to ~/.contione/config.db)."),
-    ] = None,
-    ui: Annotated[
-        str,
-        typer.Option(
-            "--ui",
-            help="Terminal UI mode: auto (Pax TUI in TTY, classic in pipes), pax, or classic.",
-        ),
-    ] = "auto",
     reasoning: Annotated[
         str | None,
         typer.Option("--reasoning", help="Reasoning effort level (e.g. low, medium, high, xhigh)."),
     ] = None,
 ) -> None:
-    """Start an interactive multi-turn chat powered by Pydantic AI Pax TUI (or classic REPL)."""
+    """Start the interactive Contione TUI powered by Pydantic AI Pax & Harness."""
+    from dotenv import load_dotenv
+
+    from agent_lab.pax_entry import build_pax_agent, launch_pax_tui
+
     load_dotenv()
     perm_mode = _parse_permission_mode(permission)
 
-    if ui not in ("auto", "pax", "classic"):
-        console.print(
-            f"[bold red]Config Error:[/bold red] Invalid UI mode '{ui}'. "
-            "Choose from: auto, pax, classic."
-        )
-        raise typer.Exit(code=1)
-
-    use_pax = ui == "pax" or (
-        ui == "auto" and db is None and sys.stdin.isatty() and sys.stdout.isatty()
-    )
-    if use_pax:
-        try:
-            agent, deps = build_pax_agent(
-                model_spec=model,
-                base_url=base_url,
-                api_key_env=api_key_env,
-                reasoning_effort=reasoning,
-                workspace=workspace,
-                permission=perm_mode,
-                config_path=config,
-            )
-        except (FileNotFoundError, TypeError, ValueError) as exc:
-            console.print(f"[bold red]Config Error:[/bold red] {exc}")
-            raise typer.Exit(code=1) from None
-
-        try:
-            launch_pax_tui(agent, deps=deps, resume=resume, console=console)
-        except KeyboardInterrupt:
-            raise typer.Exit(code=130) from None
-        return
-
     try:
-        cfg = load_config(config_path=config)
-        factory = ModelFactory(cfg)
-        resolved = resolve_model(
+        agent, deps = build_pax_agent(
             model_spec=model,
             base_url=base_url,
             api_key_env=api_key_env,
             reasoning_effort=reasoning,
+            workspace=workspace,
+            permission=perm_mode,
             config_path=config,
         )
     except (FileNotFoundError, TypeError, ValueError) as exc:
         console.print(f"[bold red]Config Error:[/bold red] {exc}")
         raise typer.Exit(code=1) from None
 
-    deps = WorkspaceDeps(
-        workspace_root=workspace or Path.cwd(),
-        permission_mode=perm_mode,
-        config=cfg,
-        approval_handler=_cli_approval_handler,
-    )
-    store = SessionStore(db_path=db)
-    session = ChatSession(
-        resolved=resolved,
-        deps=deps,
-        factory=factory,
-        store=store,
-        context_window_override=cfg.effective_context_window(resolved.spec.provider),
-    )
-
-    if resume is not None:
-        try:
-            stored = store.load_session(resume)
-        except ValueError as exc:
-            console.print(f"[bold red]Resume Error:[/bold red] {exc}")
-            raise typer.Exit(code=1) from None
-        if stored is None:
-            console.print(f"[bold red]Resume Error:[/bold red] Session '{resume}' not found.")
-            raise typer.Exit(code=1)
-        if warn := session.load_stored(stored):
-            console.print(f"[yellow]Note:[/yellow] {warn}")
-
-    run_chat_repl(
-        session=session,
-        console=console,
-        run_turn=_run_streaming_ask,
-        format_footer=lambda model_name, elapsed, usage, ttft: format_usage_footer(
-            model_name=model_name,
-            elapsed=elapsed,
-            usage=usage,
-            ttft=ttft,
-        ),
-    )
+    try:
+        launch_pax_tui(agent, deps=deps, resume=resume, console=console)
+    except KeyboardInterrupt:
+        raise typer.Exit(code=130) from None
 
 
 if __name__ == "__main__":
