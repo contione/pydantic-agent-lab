@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic_ai import ModelMessage, ModelResponse, TextPart, ToolCallPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
 from typer.testing import CliRunner
 
 from agent_lab import cli
@@ -58,20 +57,10 @@ def test_dynamic_plugin_discovery_enable_disable_and_execution(tmp_path: Path) -
     assert discovered["hello-ext"].enabled is True
 
     # Execute dynamically loaded plugin tool through the main agent
-    step = 0
-
-    def calling_plugin(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        nonlocal step
-        step += 1
-        if step == 1:
-            assert any(t.name == "plugin_ping" for t in info.function_tools)
-            return ModelResponse(parts=[ToolCallPart(tool_name="plugin_ping", args={})])
-        return ModelResponse(parts=[TextPart(content=str(messages[-1].parts[0].content))])
-
     deps = WorkspaceDeps(workspace_root=tmp_path, permission_mode="read-only")
     res = ask_once(
         "Call plugin_ping",
-        model=FunctionModel(calling_plugin),
+        model=TestModel(call_tools=["plugin_ping"]),
         deps=deps,
         extra_capabilities=manager.active_capabilities(),
     )

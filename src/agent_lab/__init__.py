@@ -1,3 +1,3 @@
-"""mini-pup: 21-day hands-on Coding Agent built on pydantic-ai."""
+"""contione: a strongly-typed Coding Agent built on pydantic-ai, Harness & Pax."""
 
-__version__ = "1.0.10"
+__version__ = "1.1.0"

@@ -1,22 +1,22 @@
 # AGENTS.md
 
 ## Project Overview
-`contione` is a minimalist, strongly-typed Python Coding Agent built on `pydantic-ai` v2 and `pydantic-ai-pax` (~5,550 LOC across `src/agent_lab/`).
+`contione` is a minimalist, strongly-typed Python Coding Agent built on `pydantic-ai` v2, `pydantic-ai-harness`, and `pydantic-ai-pax` (~3,100 LOC across `src/agent_lab/`).
 
 - **Package / CLI**: `contione` (PyPI: `contione`, primary entrypoint: `contione`, legacy alias: `mini-pup`)
 - **Python**: `>=3.11` (CI tested on 3.11, 3.12, 3.13), managed with `uv`
 - **Default live model**: `deepseek:deepseek-v4-flash` (`DEEPSEEK_API_KEY`); offline unit tests use `TestModel` / `FunctionModel`
 
 ## Repository Map
-- `src/agent_lab/agent.py` — Core `Agent[WorkspaceDeps, str]` factory, `ask_once`, and `ask_stream`
-- `src/agent_lab/pax_entry.py` — Official `pydantic-ai-pax` TUI integration, `Contione` banner, and native `require_tool_approval` bridge
-- `src/agent_lab/cli.py` & `src/agent_lab/repl.py` — Typer CLI subcommands and classic piped REPL
-- `src/agent_lab/tools/` — Workspace-bounded tools: `fs.py` (read-only), `edit.py` (`write_file` / `edit_file` with unified diff & LF/CRLF/BOM preservation), `shell.py` (async `run_shell` with risk classification & process-tree cleanup)
-- `src/agent_lab/capabilities.py`, `rules.py`, `skills.py`, `plugins/`, `mcp_client.py` — Modular capabilities, `AGENTS.md` discovery, on-demand `SKILL.md`, dynamic plugins, and native `MCPToolset`
-- `src/agent_lab/compaction.py`, `storage.py`, `subagents.py`, `worktree.py`, `web.py`, `telemetry.py`, `evals.py` — Context compaction, SQLite session persistence, parallel read-only subagents, Git worktree isolation, local Starlette SSE Web UI, OpenTelemetry tracing, and SWE-bench Lite eval harness
+- `src/agent_lab/agent.py` — Core `Agent[WorkspaceDeps, str]` factory, `ask_once`, and `ask_stream` (with native Harness `DeferredToolRequests` approval loop)
+- `src/agent_lab/capabilities.py` — Official `pydantic-ai-harness` capability stack (`Coder`, `Skills`, `Permissions`, `ReportToolErrors`) backed by API-key-sanitized `LocalWorkspace` / `WindowsWorkspace`
+- `src/agent_lab/pax_entry.py` — Code-Puppy-style thin `pydantic-ai-pax` TUI wrapper enabling Pax's built-in Harness plugins (`coder`, `repo_context`, `compaction`, `persistence`, `diffs`, `ask_user`, `hooks`, `mcp`, `sandbox`, ...) and Contione banner
+- `src/agent_lab/cli.py` — Lazy-loading Typer CLI subcommands (`contione`, `chat`, `ask`, `status`, `models`, `mcp`, `plugins`, `web`, `eval`, `classify`)
+- `src/agent_lab/config.py`, `model_factory.py`, `deps.py`, `plugins/`, `mcp_client.py` — TOML config, lazy `ModelFactory` (including OpenAI Responses API & fallback chains), `WorkspaceDeps`, dynamic plugins, and lazy `MCPToolset`
+- `src/agent_lab/worktree.py`, `web.py`, `telemetry.py`, `evals.py`, `ui.py`, `intent.py` — Git worktree isolation, local Starlette SSE Web UI, OpenTelemetry tracing, SWE-bench Lite eval harness, and Rich rendering helpers
 - `plugins/` & `skills/` — Built-in plugins (`git_helper.py`) and skills (`code-review/SKILL.md`), bundled into wheels via Hatch `force-include` into `agent_lab/_builtin/`
 - `scripts/` — SWE-bench Lite dataset exporter and batch patch runner
-- `tests/` — Deterministic offline pytest suite (`100+` tests)
+- `tests/` — Deterministic offline pytest suite covering Harness integration, Pax TUI, security boundaries, and CLI workflows
 - `docs/` — GitHub Pages documentation (`docs/index.html`), historical 21-day roadmap (`docs/roadmap.html`), and SWE-bench Lite eval reports (`docs/evals/`)
 
 ## Engineering Principles

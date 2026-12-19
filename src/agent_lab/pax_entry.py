@@ -1,72 +1,57 @@
-"""Official Pydantic AI Pax TUI integration and BYOA entrypoint for mini-pup.
+"""Official Pydantic AI Pax + Harness TUI integration (Code-Puppy-style thin wrapper).
 
-Supports both:
-1. Direct launch from ``mini-pup chat`` (default interactive TUI via ``pydantic_ai_pax.chat``).
-2. Official Pax BYOA CLI: ``uv run pax --agent agent_lab.pax_entry:build_agent`` (and ``--web``).
+Delegates coding tools (`Coder`), repository rules (`RepoContext`), Agent Skills (`Skills`),
+sub-agents, compaction, persistence, diffs, hooks, MCP, and interactive `/permissions`
+directly to Pax's built-in Harness plugins while preserving Contione's branding,
+`ModelFactory`, and custom plugins.
 """
 
 from __future__ import annotations
 
 import asyncio
-import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from dotenv import load_dotenv
-from pydantic_ai import Agent, ApprovalRequired
-from rich.console import Console
+from pydantic_ai import Agent
+from pydantic_ai_harness.report_tool_errors import ReportToolErrors
 
 from agent_lab import __version__
-from agent_lab.agent import create_agent
+from agent_lab.capabilities import WorkspaceContextCapability, default_skill_directories
 from agent_lab.config import load_config
 from agent_lab.deps import ApprovalHandler, PermissionMode, WorkspaceDeps
-from agent_lab.mcp_client import build_mcp_toolsets, load_mcp_config
 from agent_lab.model_factory import ModelFactory
 from agent_lab.plugins import PluginManager
 
 if TYPE_CHECKING:
     from pydantic_ai.models import Model
+    from rich.console import Console
 
-PAX_UI_PLUGINS: tuple[str, ...] = (
+PAX_INSTRUCTIONS = (
+    "You are Contione, a senior software engineering coding agent built on pydantic-ai "
+    "and pydantic-ai-harness.\n"
+    "- Ground every answer in verified workspace facts: inspect files, symbols, and call chains "
+    "with tools before making claims or edits; never guess file contents.\n"
+    "- Diagnose root causes thoroughly before editing, then make minimal, idiomatic changes.\n"
+    "- After modifying code, run relevant tests or linters via `shell` to verify the fix "
+    "before reporting completion; if a check fails, investigate and iterate until resolved.\n"
+    "- Keep final responses concise, factual, and directly actionable."
+)
+
+PAX_BUILTIN_PLUGINS: tuple[str, ...] = (
+    "coder",
+    "repo_context",
     "ask_user",
     "compaction",
     "detect_loops",
     "persistence",
     "diffs",
+    "hooks",
+    "mcp",
     "terminal_status",
+    "notifications",
+    "sandbox",
 )
-
-
-def _pax_permission_mode(fallback: PermissionMode = "ask") -> PermissionMode:
-    """Map Pax's live `/permissions` setting (`read-only`/`auto`/`full`) to `PermissionMode`."""
-    try:
-        from pydantic_ai_pax.config.settings_store import SettingsStore
-
-        raw = SettingsStore().load().permissions
-    except (ImportError, OSError, RuntimeError, ValueError, sqlite3.Error):
-        return fallback
-    if raw == "full":
-        return "full"
-    if raw == "read-only":
-        return "read-only"
-    return "ask"
-
-
-def _pax_is_full_access() -> bool:
-    """Return True when Pax's active `/permissions` setting is `full`."""
-    return _pax_permission_mode() == "full"
-
-
-def pax_approval_handler(action: str, detail: str) -> bool:
-    """Honor Pax `/permissions full`, otherwise defer to Pax's interactive approval picker."""
-    if _pax_is_full_access():
-        return True
-    try:
-        from pydantic_ai_pax.runtime.permissions import require_tool_approval
-
-        raise require_tool_approval(f"{action}: {detail}")
-    except ImportError:
-        raise ApprovalRequired(metadata={"action": action, "detail": detail}) from None
 
 
 def build_pax_agent(
@@ -81,7 +66,7 @@ def build_pax_agent(
     approval_handler: ApprovalHandler | None = None,
     model_override: Model | str | None = None,
 ) -> tuple[Agent[WorkspaceDeps, str], WorkspaceDeps]:
-    """Build the full Contione Agent + WorkspaceDeps tuple for Pax TUI."""
+    """Build the thin Contione Agent + WorkspaceDeps for Pax TUI (Harness plugins attach in Pax)."""
     load_dotenv()
     workspace_root = (workspace or Path.cwd()).resolve()
     cfg = load_config(config_path=config_path, cwd=workspace_root)
@@ -99,36 +84,25 @@ def build_pax_agent(
         resolved_model = resolved.model
         resolved_settings = resolved.model_settings
 
-    initial_pax = _pax_permission_mode(permission)
-    pax_overridden = False
-
-    def _resolve_permission() -> PermissionMode:
-        nonlocal pax_overridden
-        live = _pax_permission_mode(permission)
-        if live != initial_pax:
-            pax_overridden = True
-        if pax_overridden or permission == "ask":
-            return live
-        return permission
-
     deps = WorkspaceDeps(
         workspace_root=workspace_root,
         permission_mode=permission,
         config=cfg,
-        approval_handler=approval_handler or pax_approval_handler,
-        permission_resolver=_resolve_permission,
+        approval_handler=approval_handler,
     )
     plugin_caps = PluginManager(workspace_root).active_capabilities()
-    mcp_toolsets = build_mcp_toolsets(
-        load_mcp_config(workspace_root),
-        cwd=workspace_root,
-        allow_project_stdio=(deps.effective_permission_mode != "read-only"),
-    )
-    agent = create_agent(
+    agent = Agent(
         model=resolved_model,
         model_settings=resolved_settings,
-        extra_capabilities=plugin_caps,
-        extra_toolsets=mcp_toolsets,
+        deps_type=WorkspaceDeps,
+        instructions=PAX_INSTRUCTIONS,
+        capabilities=[
+            WorkspaceContextCapability(),
+            ReportToolErrors[WorkspaceDeps](),
+            *plugin_caps,
+        ],
+        retries=5,
+        name="contione",
     )
     return agent, deps
 
@@ -170,19 +144,35 @@ def launch_pax_tui(
     resume: str | None = None,
     console: Console | None = None,
 ) -> None:
-    """Launch the official Pydantic AI Pax streaming terminal UI branded as Contione."""
+    """Launch the official Pydantic AI Pax streaming TUI with Harness built-in plugins."""
     from pydantic_ai_pax import DEFAULT_PLUGINS
     from pydantic_ai_pax import chat as pax_chat
 
     _apply_contione_branding()
 
+    skill_folders = list(default_skill_directories())
+    configured_plugins = tuple(
+        plugin.model_copy(
+            update={
+                "settings": {
+                    **plugin.settings,
+                    "unrestricted_filesystem": False,
+                    "skill_folders": skill_folders,
+                }
+            }
+        )
+        if plugin.id == "coder"
+        else plugin
+        for plugin in DEFAULT_PLUGINS
+    )
+
     asyncio.run(
         pax_chat(
             agent,
             deps=deps,
-            builtin_plugins=DEFAULT_PLUGINS,
+            builtin_plugins=configured_plugins,
             load_plugins=True,
-            only_plugins=PAX_UI_PLUGINS,
+            only_plugins=PAX_BUILTIN_PLUGINS,
             resume=resume,
             console=console,
             agent_folder=deps.workspace_root,
