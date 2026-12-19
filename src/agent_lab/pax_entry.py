@@ -17,7 +17,11 @@ from pydantic_ai import Agent
 from pydantic_ai_harness.report_tool_errors import ReportToolErrors
 
 from agent_lab import __version__
-from agent_lab.capabilities import WorkspaceContextCapability, default_skill_directories
+from agent_lab.capabilities import (
+    ContioneWorkspaceCapability,
+    WorkspaceContextCapability,
+    default_skill_directories,
+)
 from agent_lab.config import load_config
 from agent_lab.deps import ApprovalHandler, PermissionMode, WorkspaceDeps
 from agent_lab.model_factory import ModelFactory
@@ -97,6 +101,7 @@ def build_pax_agent(
         deps_type=WorkspaceDeps,
         instructions=PAX_INSTRUCTIONS,
         capabilities=[
+            ContioneWorkspaceCapability(),
             WorkspaceContextCapability(),
             ReportToolErrors[WorkspaceDeps](),
             *plugin_caps,
