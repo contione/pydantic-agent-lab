@@ -28,6 +28,20 @@ def test_build_pax_agent_returns_thin_agent_and_workspace_deps(tmp_path: Path) -
     assert deps.permission_mode == "read-only"
 
 
+@pytest.mark.asyncio
+async def test_pax_agent_supplies_workspace_for_runtime_coder_plugin(tmp_path: Path) -> None:
+    from pydantic_ai_harness.coder import Coder
+
+    (tmp_path / "demo.txt").write_text("hello pax", encoding="utf-8")
+    agent, deps = pax_entry.build_pax_agent(
+        workspace=tmp_path,
+        permission="ask",
+        model_override=TestModel(call_tools=["list_files"]),
+    )
+    result = await agent.run("list files", deps=deps, capabilities=[Coder(sub_agents=False)])
+    assert "demo.txt" in result.output
+
+
 def test_launch_pax_tui_enables_official_harness_plugins(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
