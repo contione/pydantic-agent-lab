@@ -10,7 +10,7 @@
 ## Repository Map
 - `src/agent_lab/agent.py` — Core `Agent[WorkspaceDeps, str]` factory, `ask_once`, and `ask_stream` (with native Harness `DeferredToolRequests` approval loop)
 - `src/agent_lab/capabilities.py` — Official `pydantic-ai-harness` capability stack (`Coder`, `Skills`, `Permissions`, `ReportToolErrors`) backed by API-key-sanitized `LocalWorkspace` / `WindowsWorkspace`
-- `src/agent_lab/pax_entry.py` — Code-Puppy-style thin `pydantic-ai-pax` TUI wrapper enabling Pax's built-in Harness plugins (`coder`, `repo_context`, `compaction`, `persistence`, `diffs`, `ask_user`, `hooks`, `mcp`, `sandbox`, ...) and Contione banner
+- `src/agent_lab/pax_entry.py` — Code-Puppy-style thin `pydantic-ai-pax` TUI wrapper enabling Pax's built-in Harness plugins (`coder`, `repo_context`, `compaction`, `persistence`, `diffs`, `ask_user`, `hooks`, `mcp`, `workspace`, ...) and Contione banner
 - `src/agent_lab/cli.py` — Lazy-loading Typer CLI subcommands (`contione`, `chat`, `ask`, `status`, `models`, `mcp`, `plugins`, `web`, `eval`, `classify`)
 - `src/agent_lab/config.py`, `model_factory.py`, `deps.py`, `plugins/`, `mcp_client.py` — TOML config, lazy `ModelFactory` (including OpenAI Responses API & fallback chains), `WorkspaceDeps`, dynamic plugins, and lazy `MCPToolset`
 - `src/agent_lab/worktree.py`, `web.py`, `telemetry.py`, `evals.py`, `ui.py`, `intent.py` — Git worktree isolation, local Starlette SSE Web UI, OpenTelemetry tracing, SWE-bench Lite eval harness, and Rich rendering helpers

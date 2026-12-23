@@ -1,6 +1,6 @@
 [project]
 name = "contione"
-version = "1.1.1"
+version = "1.1.2"
 description = "A strongly-typed, capability-driven Python Coding Agent built on pydantic-ai and pydantic-ai-pax."
 readme = "README.md"
 license = { text = "MIT" }
@@ -20,9 +20,9 @@ classifiers = [
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.0.0",
-    "pydantic-ai-slim[openai,anthropic,mcp]>=2.0.0,<3.0.0",
-    "pydantic-ai-harness[coder,skills]>=0.81.0",
-    "pydantic-ai-pax>=0.81.0",
+    "pydantic-ai-slim[openai,anthropic,mcp]>=2.84.0,<3.0.0",
+    "pydantic-ai-harness[coder,skills]>=1.0.0",
+    "pydantic-ai-pax>=1.0.0",
     "rich>=13.9.0",
     "typer>=0.15.0",
     "python-dotenv>=1.0.1",
@@ -48,6 +48,11 @@ mini-pup = "agent_lab.cli:app"
 Homepage = "https://contione.github.io/pydantic-agent-lab/"
 Repository = "https://github.com/contione/pydantic-agent-lab"
 Issues = "https://github.com/contione/pydantic-agent-lab/issues"
+
+[tool.uv]
+# pydantic-ai-pax==1.0.0 requires agent-client-protocol>=1.2.0rc1,<1.3 (currently RC on PyPI).
+# Listing it here enables uv's prerelease resolution solely for this package.
+constraint-dependencies = ["agent-client-protocol>=1.2.0rc1,<1.3"]
 
 [[tool.uv.index]]
 url = "https://pypi.org/simple"

@@ -9,8 +9,9 @@ directly to Pax's built-in Harness plugins while preserving Contione's branding,
 from __future__ import annotations
 
 import asyncio
+import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from dotenv import load_dotenv
 from pydantic_ai import Agent
@@ -54,7 +55,7 @@ PAX_BUILTIN_PLUGINS: tuple[str, ...] = (
     "mcp",
     "terminal_status",
     "notifications",
-    "sandbox",
+    "workspace",
 )
 
 
@@ -142,6 +143,36 @@ def _apply_contione_branding() -> None:
     welcome.print_banner = print_contione_banner
 
 
+_WIN_MOUNT_PATCHED_FN: Any = None
+
+
+def _patch_windows_speculative_mount() -> None:
+    """Guard Pax 1.0.0's `speculative_mode._workspace_mount` against Windows drive paths.
+
+    `pydantic-monty`'s `MountDir(virtual_path=...)` requires a POSIX-style path starting with `/`,
+    which raises `TypeError` when `workspace.working_dir()` returns a Windows path (`C:\\...`).
+    """
+    global _WIN_MOUNT_PATCHED_FN
+    if sys.platform != "win32":
+        return
+    from pydantic_ai_pax.runtime import speculative_mode
+
+    current = getattr(speculative_mode, "_workspace_mount", None)
+    if current is None or current is _WIN_MOUNT_PATCHED_FN:
+        return
+
+    async def _safe_workspace_mount(workspace: Any, mode: Any) -> Any:
+        try:
+            return await current(workspace, mode)
+        except TypeError as exc:
+            if "virtual path must be absolute" in str(exc):
+                return None
+            raise
+
+    _WIN_MOUNT_PATCHED_FN = _safe_workspace_mount
+    speculative_mode._workspace_mount = _safe_workspace_mount
+
+
 def launch_pax_tui(
     agent: Agent[WorkspaceDeps, str],
     *,
@@ -154,6 +185,7 @@ def launch_pax_tui(
     from pydantic_ai_pax import chat as pax_chat
 
     _apply_contione_branding()
+    _patch_windows_speculative_mount()
 
     skill_folders = list(default_skill_directories())
     configured_plugins = tuple(

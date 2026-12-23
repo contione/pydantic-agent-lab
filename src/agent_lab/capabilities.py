@@ -162,6 +162,7 @@ def default_capabilities(
         Coder[WorkspaceDeps](
             sub_agents=sub_agents,
             repo_context=True,
+            skills=False,
         ),
         Skills[WorkspaceDeps](
             directories=default_skill_directories(),
