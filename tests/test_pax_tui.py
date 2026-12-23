@@ -117,3 +117,31 @@ def test_print_contione_banner_renders_ascii_and_narrow_fallback() -> None:
     narrow = Console(record=True, width=20)
     pax_entry.print_contione_banner(narrow)
     assert "Contione" in narrow.export_text()
+
+
+def test_pax_builtin_plugins_exist_in_default_plugins() -> None:
+    from pydantic_ai_pax import DEFAULT_PLUGINS
+
+    default_ids = {plugin.id for plugin in DEFAULT_PLUGINS}
+    missing = [pid for pid in pax_entry.PAX_BUILTIN_PLUGINS if pid not in default_ids]
+    assert missing == [], f"Unknown Pax plugin IDs: {missing}"
+
+
+@pytest.mark.asyncio
+async def test_windows_speculative_mount_guard_handles_windows_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic_ai_pax.runtime import speculative_mode
+
+    async def fake_mount(_workspace: Any, _mode: Any) -> Any:
+        raise TypeError("virtual path must be absolute, got: 'C:\\demo'")
+
+    monkeypatch.setattr(pax_entry.sys, "platform", "win32")
+    monkeypatch.setattr(speculative_mode, "_workspace_mount", fake_mount)
+
+    pax_entry._patch_windows_speculative_mount()
+    # Calling twice should be idempotent.
+    pax_entry._patch_windows_speculative_mount()
+
+    result = await speculative_mode._workspace_mount(object(), "read-only")
+    assert result is None
